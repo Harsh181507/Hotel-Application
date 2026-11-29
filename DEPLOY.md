@@ -1,7 +1,22 @@
 # Deploying to Render
 
-Render runs **one web service** (API + live chat + website) and **one PostgreSQL database**.
-Everything is described in `render.yaml`, so Render sets it all up for you.
+Render runs **one web service** (API + live chat + website). The PostgreSQL database is hosted
+on **Supabase** (free, always on, Singapore), because Render deletes its free databases after 30 days.
+The web service is described in `render.yaml`, so Render sets it up for you.
+
+## 0. Create the database (Supabase, free)
+
+1. Sign up at https://supabase.com and click **New project**.
+   - Region: **Southeast Asia (Singapore)**, the same city as the Render service, so it stays fast.
+   - Database password: click **Generate a password** and **write it down**.
+2. When the project is ready, click **Connect** (top of the page) → **Connection string** →
+   **Session pooler**. Copy the string; it looks like
+   `postgresql://postgres.abcd1234:[YOUR-PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres`
+3. Replace `[YOUR-PASSWORD]` with the password from step 1. This is your `DATABASE_URL`.
+   Keep it secret: anyone with it can read and change the hotel's data.
+
+Use the **Session pooler** string, not "Direct connection": Render can't reach the direct one.
+You don't need to create any tables. The app creates them, the admin login and sample rooms on its first start.
 
 ## 1. Put the code on GitHub
 
@@ -21,8 +36,9 @@ Everything is described in `render.yaml`, so Render sets it all up for you.
 
 1. Go to https://dashboard.render.com and sign up / log in **with GitHub**.
 2. Click **New → Blueprint**, pick the `anemos-concierge` repository and connect it.
-3. Render reads `render.yaml` and shows: web service `hotel-demo` + database `anemos-db`.
-4. It asks for two values:
+3. Render reads `render.yaml` and shows the web service `hotel-demo`.
+4. It asks for three values:
+   - `DATABASE_URL`: the Supabase connection string from step 0
    - `SEED_ADMIN_EMAIL`: your front-desk login email
    - `SEED_ADMIN_PASSWORD`: a strong password (8+ characters). **Write it down.**
 5. Click **Apply**. The first deploy takes about 5 minutes. Watch the **Logs** tab; it's done when you see
@@ -55,10 +71,29 @@ The Blueprint uses Render's **free** plans so you can try it at no cost. They ha
 | | Free | What to use for a real hotel |
 |---|---|---|
 | Web service | **Sleeps after 15 minutes** with no visitors; the next visitor waits ~1 minute | `starter` (always on) |
-| Database | **Deleted after 30 days**, no backups, 1 GB | `basic-256mb` (kept, backed up) |
+| Database (Supabase free) | 500 MB, **paused after 7 days with no visitors**, no backups you can download | Supabase **Pro** (daily backups, never paused) |
 
-To upgrade: change `plan:` in `render.yaml` (`starter` and `basic-256mb`) and push, or change the
-instance type in the Render dashboard. Check current prices at https://render.com/pricing.
+To upgrade the web service: change `plan:` in `render.yaml` to `starter` and push, or change the
+instance type in the Render dashboard. Check current prices at https://render.com/pricing and
+https://supabase.com/pricing.
+
+If Supabase pauses the free database, open the project in the Supabase dashboard and click **Restore**;
+nothing is lost.
+
+## Moving to another database
+
+The app works with any PostgreSQL 15 or newer (Supabase, Neon, Render, AWS RDS, your own server).
+
+1. Copy the old data, if you want to keep it (run on your PC; `pg_dump` and `psql` come with PostgreSQL):
+   ```bash
+   pg_dump --no-owner --no-acl "OLD_DATABASE_URL" > backup.sql
+   psql "NEW_DATABASE_URL" < backup.sql
+   ```
+   Skip this to start fresh: the app recreates the tables, the admin login and sample rooms itself.
+2. Render → your service → **Environment** → set `DATABASE_URL` to the new string and
+   `DATABASE_SSL` to `true` → **Save**. Render restarts the service.
+3. **If you started fresh, print new QR codes.** Each room's QR code is stored in the database,
+   so the old printed codes stop working.
 
 ## Your own domain (do this BEFORE printing QR codes)
 

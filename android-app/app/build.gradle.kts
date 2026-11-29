@@ -21,7 +21,7 @@ android {
         applicationId = "com.hotelconcierge.app"
         minSdk = 26          // Android 8.0 and newer
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -47,7 +47,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            buildConfigField("String", "DEFAULT_SERVER", "\"https://anemos-concierge.onrender.com\"")
+            buildConfigField("String", "DEFAULT_SERVER", "\"https://hotel-demo-lzt2.onrender.com\"")
             resValue("string", "app_name", "Hotel Concierge")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }

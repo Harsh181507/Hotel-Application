@@ -26,7 +26,7 @@ It talks to the same server as the website (`../backend`).
 ## Get the app
 
 The ready-made app is **`../builds/HotelConcierge.apk`**. Copy it to an Android phone (8.0 or newer) and open it
-to install (allow "install unknown apps" once). It connects to `https://anemos-concierge.onrender.com`.
+to install (allow "install unknown apps" once). It connects to `https://hotel-demo-lzt2.onrender.com`.
 Staff of another hotel tap **Change** on the staff login screen to enter their hotel's server address.
 Guests never type a server: it comes from the QR code they scan.
 
@@ -51,7 +51,7 @@ Needs **Android Studio** (it includes Java and the Android SDK).
 | Build | Name on the phone | Server | Use it for |
 |---|---|---|---|
 | debug | Hotel Concierge (test) | `http://10.0.2.2:4000` (this PC, seen from the emulator) | Testing with `npm run dev` |
-| release | Hotel Concierge | `https://anemos-concierge.onrender.com` | Giving to hotels |
+| release | Hotel Concierge | `https://hotel-demo-lzt2.onrender.com` | Giving to hotels |
 
 Both can be installed side by side. **Never give out the debug build**: it allows unencrypted connections.
 To point the release build at another server, change `DEFAULT_SERVER` in `app/build.gradle.kts`.

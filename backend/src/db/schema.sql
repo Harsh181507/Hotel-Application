@@ -333,3 +333,19 @@ CREATE TABLE IF NOT EXISTS payment_charges (
   PRIMARY KEY (payment_id, charge_id)
 );
 CREATE INDEX IF NOT EXISTS payment_charges_charge ON payment_charges (charge_id);
+
+-- ---------- Lock the tables against Supabase's public web API ----------
+-- Supabase serves every table in this schema over HTTP to anyone holding the
+-- project's public ("anon") key. Row-level security with no policies blocks
+-- that. This server is not affected: it connects as the tables' owner.
+DO $$
+DECLARE t regclass;
+BEGIN
+  FOR t IN SELECT c.oid FROM pg_class c
+            WHERE c.relkind IN ('r', 'p') AND NOT c.relrowsecurity
+              AND c.relnamespace = current_schema()::regnamespace
+              AND pg_get_userbyid(c.relowner) = current_user
+  LOOP
+    EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;
