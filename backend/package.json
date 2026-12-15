@@ -21,7 +21,7 @@
   "dependencies": {
     "@socket.io/redis-adapter": "^8.3.0",
     "anemos": "file:..",
-    "bcryptjs": "^3.0.3",
+    "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.0",

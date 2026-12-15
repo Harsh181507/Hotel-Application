@@ -2,7 +2,7 @@
 // sample rooms 101-110 and sample answers. Safe to run on every start:
 // it never overwrites or re-adds anything you changed or deleted.
 // Run: npm run db:seed
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import { pool } from './pool.js';
 import { newRoomToken } from '../lib/codes.js';
 

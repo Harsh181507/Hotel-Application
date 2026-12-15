@@ -3,7 +3,7 @@
 // Front-desk roles (admin, reception) can use everything here; department
 // roles (housekeeping, kitchen, maintenance) only their own tasks.
 import { Router } from 'express';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
