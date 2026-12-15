@@ -22,6 +22,7 @@ import Settings from './Settings.jsx';
 import Bills from './Bills.jsx';
 import TableBookings, { alertTableBooked } from './TableBookings.jsx';
 import Vehicles from './Vehicles.jsx';
+import RenewalBanner from './RenewalBanner.jsx';
 import { rupees } from '../lib/money.js';
 import { rangeLabel } from '../lib/booking.js';
 
@@ -243,6 +244,8 @@ function DeskShell({ session, logout }) {
       </aside>
 
       <main className="desk-main">
+        {desk && <RenewalBanner call={call} />}
+        <div className="desk-body">
         <Routes>
           {can('inbox') && <Route path="inbox" element={<Inbox call={call} socket={socket} conversations={conversations} />} />}
           <Route path="tasks" element={<Tasks call={call} socket={socket} role={role} staffId={staff.id} />} />
@@ -258,6 +261,7 @@ function DeskShell({ session, logout }) {
           {can('settings') && <Route path="settings" element={<Settings call={call} />} />}
           <Route path="*" element={<Navigate to={`/desk/${home}`} replace />} />
         </Routes>
+        </div>
       </main>
     </div>
   );

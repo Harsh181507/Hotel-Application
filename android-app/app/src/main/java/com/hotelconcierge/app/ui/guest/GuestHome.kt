@@ -70,7 +70,10 @@ fun GuestHome(session: Session.Guest) {
         Live.events.collect { e ->
             when (e.name) {
                 "session:ended" -> guestLogout(ENDED[e.decode<SessionEnded>()?.reason] ?: "Your session has ended.")
-                "auth_failed" -> guestLogout("Your session has ended. Please scan and log in again.")
+                "auth_failed" -> guestLogout(
+                    e.data?.optString("message").orEmpty().takeIf { Regex("paused|unavailable", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+                        ?: "Your session has ended. Please scan and log in again.",
+                )
                 "message:new" -> if (currentTab != "chat" && e.decode<Message>()?.sender != "guest") unread++
             }
         }

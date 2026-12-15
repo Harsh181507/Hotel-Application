@@ -4,6 +4,7 @@
 // item exactly once, so this is safe with several server instances.
 import { query } from '../db/pool.js';
 import { emitOps } from '../lib/realtime.js';
+import { HOTEL_ACTIVE } from '../lib/subscription.js';
 
 const INTERVAL_MS = Number(process.env.ESCALATION_INTERVAL_MS || 15_000);
 
@@ -12,7 +13,7 @@ export async function escalateLateWork() {
     WITH late AS (
       UPDATE requests q SET escalated_at = now()
         FROM hotels h
-       WHERE q.hotel_id = h.id AND q.status = 'open' AND q.escalated_at IS NULL
+       WHERE q.hotel_id = h.id AND ${HOTEL_ACTIVE} AND q.status = 'open' AND q.escalated_at IS NULL
          AND q.created_at < now() - make_interval(mins => h.escalate_after_minutes)
       RETURNING q.id, q.hotel_id, q.stay_id, q.type, q.department, q.details, q.created_at, q.escalated_at
     )
@@ -24,7 +25,7 @@ export async function escalateLateWork() {
     WITH late AS (
       UPDATE orders o SET escalated_at = now()
         FROM hotels h
-       WHERE o.hotel_id = h.id AND o.status = 'placed' AND o.escalated_at IS NULL
+       WHERE o.hotel_id = h.id AND ${HOTEL_ACTIVE} AND o.status = 'placed' AND o.escalated_at IS NULL
          AND o.created_at < now() - make_interval(mins => h.escalate_after_minutes)
       RETURNING o.id, o.hotel_id, o.stay_id, o.total_paise, o.created_at, o.escalated_at
     )

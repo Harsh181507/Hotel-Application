@@ -149,7 +149,11 @@ fun StaffHome(session: Session.Staff) {
     }
     LaunchedEffect(Unit) {
         Live.events.collect { e ->
-            if (e.name == "auth_failed") staffLogout(context, "Please log in again.") else refresh.trySend(Unit)
+            if (e.name == "auth_failed") {
+                staffLogout(context, e.data?.optString("message").orEmpty().ifBlank { "Please log in again." })
+            } else {
+                refresh.trySend(Unit)
+            }
         }
     }
 

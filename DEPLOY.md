@@ -52,6 +52,27 @@ You don't need to create any tables. The app creates them, the admin login and s
 - **Rooms → QR** on each room → **Download QR** → print and place in the room.
 - Edit the sample answers (Wi-Fi password etc.) in **Answers**, and add or remove rooms in **Rooms**.
 
+## 3b. Selling to hotels: subscriptions (owner page)
+
+Only you use this page. Set **OWNER_PASSWORD** on Render (Environment →
+Add variable, 12+ characters, keep it secret) and open `https://<your-address>/owner`.
+
+- **New hotel**: creates the hotel and its first admin login, with a paid-until
+  date. Give the login details it shows to the hotel.
+- **Record payment** when a hotel pays you (amount, months, date, UPI/bank
+  reference). The new end date is worked out for you:
+  - paid on time or early → the months are added to the current end date;
+  - paid after it ended → the months count from the payment day.
+- **Suspend / Resume**: stops a hotel at once (staff, Android app and guests,
+  including anyone already logged in) until you press Resume, whatever the date.
+- **Download Excel (CSV)**: every payment and change, for your accounts.
+
+Automatic: 7 days before the end date the hotel's front desk sees a reminder.
+After the end date the hotel keeps working for `SUBSCRIPTION_GRACE_DAYS`
+(default 3), then stops by itself until you record a payment. Nothing is ever
+deleted. A hotel with **No end date** (e.g. your own demo) never stops.
+Hotel admins cannot see or change any of this.
+
 ## 4. Updating later
 
 Change code on your PC, test with `npm run dev`, then:

@@ -12,6 +12,7 @@ import staffRoutes from './routes/staff.js';
 import housekeepingRoutes from './routes/housekeeping.js';
 import diningRoutes from './routes/dining.js';
 import billingRoutes from './routes/billing.js';
+import ownerRoutes from './routes/owner.js';
 import { tablesRouter, vehiclesRouter } from './routes/bookings.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
@@ -61,6 +62,7 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRoutes);
+  app.use('/api/owner', ownerRoutes);
   app.use('/api/guest', guestRoutes);
   // The more specific /api/staff/... routers go first.
   app.use('/api/staff/housekeeping', housekeepingRoutes);

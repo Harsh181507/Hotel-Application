@@ -58,3 +58,4 @@ const failedLoginLimiter = (limit) => rateLimit({
 
 export const guestLoginLimiter = failedLoginLimiter(200);
 export const staffLoginLimiter = failedLoginLimiter(20);
+export const ownerLoginLimiter = failedLoginLimiter(10);

@@ -15,8 +15,10 @@ export function useSocket(token, onAuthFailed) {
     s.on('disconnect', () => setConnected(false));
     s.on('connect_error', (err) => {
       setConnected(false);
-      if (/session|invalid|disabled|unauthorized/i.test(err.message)) onAuthFailed?.(err.message);
+      if (/session|invalid|disabled|unauthorized|paused|unavailable/i.test(err.message)) onAuthFailed?.(err.message);
     });
+    // Signmozo paused this hotel's service: the server closes the connection.
+    s.on('service:paused', ({ message } = {}) => onAuthFailed?.(message || 'This service is paused.'));
     setSocket(s);
     return () => {
       s.close();

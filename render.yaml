@@ -29,4 +29,8 @@ services:
         sync: false           # Render asks you for this when you create the Blueprint
       - key: SEED_ADMIN_PASSWORD
         sync: false           # choose a strong password (8+ characters)
+      - key: OWNER_PASSWORD
+        sync: false           # your own password for /owner (hotel subscriptions), 12+ characters
+      - key: SUBSCRIPTION_GRACE_DAYS
+        value: "3"            # a hotel keeps working this many days after its paid-until date
 

@@ -334,6 +334,32 @@ CREATE TABLE IF NOT EXISTS payment_charges (
 );
 CREATE INDEX IF NOT EXISTS payment_charges_charge ON payment_charges (charge_id);
 
+-- ---------- Subscriptions (managed by Signmozo on the owner page) ----------
+-- paid_until: last day of paid service. NULL = no end date (e.g. your own demo
+-- hotel). After paid_until the hotel keeps working for a short grace period
+-- (SUBSCRIPTION_GRACE_DAYS), then stops. suspended stops it at once.
+-- The hotel's own admin can never see or change these columns.
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS paid_until DATE;
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS suspended BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS monthly_fee_paise BIGINT NOT NULL DEFAULT 0 CHECK (monthly_fee_paise >= 0);
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS owner_note TEXT NOT NULL DEFAULT '';
+
+-- Every payment and change, kept forever (the Excel/CSV download comes from here).
+CREATE TABLE IF NOT EXISTS subscription_log (
+  id               SERIAL PRIMARY KEY,
+  hotel_id         INT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  kind             TEXT NOT NULL CHECK (kind IN ('created', 'payment', 'date_change', 'suspended', 'resumed')),
+  amount_paise     BIGINT NOT NULL DEFAULT 0 CHECK (amount_paise >= 0),
+  months           INT NOT NULL DEFAULT 0 CHECK (months BETWEEN 0 AND 36),
+  paid_on          DATE,
+  reference        TEXT NOT NULL DEFAULT '',
+  note             TEXT NOT NULL DEFAULT '',
+  prev_paid_until  DATE,
+  new_paid_until   DATE,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS subscription_log_hotel ON subscription_log (hotel_id, created_at);
+
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the
 -- project's public ("anon") key. Row-level security with no policies blocks

@@ -13,7 +13,7 @@ import { createClient } from 'redis';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { authenticate } from '../lib/tokens.js';
-import { deptChannel, setIo, staffChannel, stayChannel } from '../lib/realtime.js';
+import { deptChannel, hotelChannel, setIo, staffChannel, stayChannel } from '../lib/realtime.js';
 import { departmentOf } from '../lib/departments.js';
 
 export async function attachSocket(httpServer) {
@@ -42,6 +42,7 @@ export async function attachSocket(httpServer) {
 
   io.on('connection', (socket) => {
     const user = socket.data.user;
+    socket.join(hotelChannel(user.hotelId));
 
     if (user.type === 'guest') {
       socket.join(stayChannel(user.stayId));

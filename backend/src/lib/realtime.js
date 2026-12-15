@@ -3,6 +3,7 @@
 //   stay:<id>               -> the guest's devices for one stay
 //   hotel:<id>:staff        -> front-desk screens (admin/reception) of a hotel
 //   hotel:<id>:dept:<name>  -> department screens (housekeeping/kitchen/maintenance)
+//   hotel:<id>:all          -> every screen of a hotel (to cut a paused hotel off)
 let io = null;
 
 export const setIo = (server) => { io = server; };
@@ -10,6 +11,7 @@ export const setIo = (server) => { io = server; };
 export const stayChannel = (stayId) => `stay:${stayId}`;
 export const staffChannel = (hotelId) => `hotel:${hotelId}:staff`;
 export const deptChannel = (hotelId, dept) => `hotel:${hotelId}:dept:${dept}`;
+export const hotelChannel = (hotelId) => `hotel:${hotelId}:all`;
 
 // Sends an event to both the guest and the hotel's front desk.
 export function emitToConversation(hotelId, stayId, event, data) {
@@ -39,4 +41,12 @@ export function endGuestSessions(stayId, reason) {
   if (!io) return;
   io.to(stayChannel(stayId)).emit('session:ended', { reason });
   io.in(stayChannel(stayId)).disconnectSockets(true);
+}
+
+// Closes every open connection of a hotel whose service was paused. Their
+// screens then try to reconnect, are refused and show the "paused" message.
+export function disconnectHotel(hotelId, message) {
+  if (!io) return;
+  io.to(hotelChannel(hotelId)).emit('service:paused', { message });
+  io.in(hotelChannel(hotelId)).disconnectSockets(true);
 }

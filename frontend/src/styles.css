@@ -348,7 +348,11 @@ textarea.input { resize: vertical; min-height: 90px; }
 .desk-user { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 0; border-top: 1px solid var(--border); }
 .desk-user div { display: flex; flex-direction: column; line-height: 1.3; }
 .desk-user small { color: var(--muted); }
-.desk-main { min-width: 0; min-height: 0; overflow: hidden; }
+.desk-main { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.desk-body { flex: 1; min-height: 0; overflow: hidden; }
+.renew-banner { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: #f6ead3; color: #7a5212; font-size: 14px; border-bottom: 1px solid #ecd9b4; }
+.renew-banner svg { flex: none; }
+.renew-urgent { background: #f6e1dd; color: #8c2f28; border-bottom-color: #ecc8c2; }
 
 .page { height: 100%; overflow-y: auto; padding: 28px 32px 40px; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }

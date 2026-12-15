@@ -15,6 +15,7 @@ import { emitToStaff, endGuestSessions } from '../lib/realtime.js';
 import { ALL_ROLES, departmentOf, DEPARTMENTS } from '../lib/departments.js';
 import { getRequest, listRequests, setRequestStatus } from '../lib/requests.js';
 import { invalidateFaqCache } from '../lib/autopilot.js';
+import { subscriptionOf } from '../lib/subscription.js';
 import { stayBill } from '../lib/orders.js';
 import { completeRoomCleaning, floorOf, markRoomDirty, reassignRoomsOf } from '../lib/housekeeping.js';
 
@@ -313,6 +314,13 @@ const SETTINGS_COLUMNS = `name, autopilot_mode, night_start, night_end, timezone
   payment_qr_image_id, upi_id, payee_name, gstin, tax_food_pct::float AS tax_food_pct, tax_vehicle_pct::float AS tax_vehicle_pct,
   tax_other_pct::float AS tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes`;
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use HH:MM, e.g. 22:00');
+
+// GET /api/staff/subscription  -> the front desk's renewal reminder.
+// Read-only: only Signmozo changes the subscription (owner page).
+router.get('/subscription', async (req, res) => {
+  const sub = await subscriptionOf(req.user.hotelId);
+  res.json({ status: sub.status, paidUntil: sub.paidUntil, daysLeft: sub.daysLeft, graceDays: sub.graceDays });
+});
 
 router.get('/settings', desk, async (req, res) => {
   const { rows: [hotel] } = await query(`SELECT ${SETTINGS_COLUMNS} FROM hotels WHERE id = $1`, [req.user.hotelId]);

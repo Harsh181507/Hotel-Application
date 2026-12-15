@@ -58,9 +58,15 @@ object Live {
             _connected.value = false
             val first = args.firstOrNull()
             val message = (first as? JSONObject)?.optString("message") ?: (first as? Exception)?.message.orEmpty()
-            if (Regex("session|invalid|disabled|unauthorized", RegexOption.IGNORE_CASE).containsMatchIn(message)) {
+            if (Regex("session|invalid|disabled|unauthorized|paused|unavailable", RegexOption.IGNORE_CASE).containsMatchIn(message)) {
                 _events.tryEmit(LiveEvent("auth_failed", JSONObject().put("message", message)))
             }
+        }
+        // Signmozo paused this hotel's service: the server closes the connection.
+        s.on("service:paused") { args ->
+            val message = (args.firstOrNull() as? JSONObject)?.optString("message").orEmpty()
+                .ifBlank { "This service is paused." }
+            _events.tryEmit(LiveEvent("auth_failed", JSONObject().put("message", message)))
         }
         NAMES.forEach { name ->
             s.on(name) { args -> _events.tryEmit(LiveEvent(name, args.firstOrNull() as? JSONObject)) }

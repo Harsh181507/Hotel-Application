@@ -135,7 +135,7 @@ class OnDutyService : Service() {
                 if (r.status != "dirty") alertedRooms.remove(r.id)
             }
             "auth_failed" -> {
-                SessionStore.clear("Please log in again.")
+                SessionStore.clear(event.data?.optString("message").orEmpty().ifBlank { "Please log in again." })
                 stopSelf()
             }
         }

@@ -5,6 +5,7 @@ import { pool } from './db/pool.js';
 import { createApp } from './app.js';
 import { attachSocket } from './socket/index.js';
 import { startEscalationJob } from './jobs/escalation.js';
+import { startSubscriptionJob } from './jobs/subscriptions.js';
 
 const server = http.createServer(createApp());
 const io = await attachSocket(server);
@@ -13,6 +14,7 @@ server.listen(config.port, () => {
   console.log(`API ready on http://localhost:${config.port}`);
 });
 startEscalationJob();
+startSubscriptionJob();
 
 // Finish in-flight work cleanly when the host restarts/stops the server.
 function shutdown(signal) {

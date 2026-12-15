@@ -32,6 +32,9 @@ export const config = {
   // Base of the room QR links. On Render the website and API share one address.
   guestAppUrl: (process.env.GUEST_APP_URL || publicUrl || 'http://localhost:5173').replace(/\/$/, ''),
   redisUrl: process.env.REDIS_URL || '',
+  // Password of Signmozo's owner page (/owner). Only you know it; hotels never
+  // get it. The owner page stays switched off until this is set (12+ characters).
+  ownerPassword: process.env.OWNER_PASSWORD || '',
 };
 
 if (config.isProd && config.jwtSecret.length < 32) {

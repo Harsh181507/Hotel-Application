@@ -5,6 +5,7 @@ import { query } from '../db/pool.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { signGuestToken, signStaffToken } from '../lib/tokens.js';
 import { guestLoginLimiter, staffLoginLimiter } from '../middleware/auth.js';
+import { GUEST_BLOCKED, HOTEL_ACTIVE, STAFF_BLOCKED } from '../lib/subscription.js';
 
 const router = Router();
 
@@ -18,10 +19,16 @@ router.post('/staff/login', staffLoginLimiter, async (req, res) => {
     password: z.string().max(200),
   }).parse(req.body);
 
-  const { rows: [staff] } = await query('SELECT * FROM staff WHERE email = $1 AND active', [email]);
+  const { rows: [staff] } = await query(
+    `SELECT s.*, ${HOTEL_ACTIVE} AS hotel_active FROM staff s JOIN hotels h ON h.id = s.hotel_id
+      WHERE s.email = $1 AND s.active`,
+    [email],
+  );
   if (!staff || !(await bcrypt.compare(password, staff.password_hash))) {
     throw new HttpError(401, 'Wrong email or password');
   }
+  // Only told after a correct password, so the message reveals nothing to strangers.
+  if (!staff.hotel_active) throw new HttpError(403, STAFF_BLOCKED);
   res.json({
     token: signStaffToken(staff),
     staff: { id: staff.id, name: staff.name, email: staff.email, role: staff.role },
@@ -31,11 +38,12 @@ router.post('/staff/login', staffLoginLimiter, async (req, res) => {
 // GET /api/auth/room/:token  -> shown on the guest login screen after scanning the QR
 router.get('/room/:token', async (req, res) => {
   const { rows: [room] } = await query(
-    `SELECT r.number, h.name AS hotel_name FROM rooms r JOIN hotels h ON h.id = r.hotel_id
+    `SELECT r.number, h.name AS hotel_name, ${HOTEL_ACTIVE} AS hotel_active FROM rooms r JOIN hotels h ON h.id = r.hotel_id
       WHERE r.qr_token = $1`,
     [req.params.token],
   );
   if (!room) throw notFound('Room not found. Please scan the QR code in your room again.');
+  if (!room.hotel_active) throw new HttpError(403, GUEST_BLOCKED);
   res.json({ roomNumber: room.number, hotelName: room.hotel_name });
 });
 
@@ -48,7 +56,7 @@ router.post('/guest/login', guestLoginLimiter, async (req, res) => {
   }).parse(req.body);
 
   const { rows: [row] } = await query(
-    `SELECT s.*, r.number AS room_number, h.name AS hotel_name
+    `SELECT s.*, r.number AS room_number, h.name AS hotel_name, ${HOTEL_ACTIVE} AS hotel_active
        FROM rooms r
        JOIN hotels h ON h.id = r.hotel_id
        LEFT JOIN stays s ON s.room_id = r.id AND s.active
@@ -56,6 +64,7 @@ router.post('/guest/login', guestLoginLimiter, async (req, res) => {
     [room],
   );
   if (!row) throw notFound('Room not found. Please scan the QR code in your room again.');
+  if (!row.hotel_active) throw new HttpError(403, GUEST_BLOCKED);
   if (!row.id) throw new HttpError(401, 'This room has no active check-in. Please contact the front desk.');
 
   if (row.locked_until && new Date(row.locked_until) > new Date()) {

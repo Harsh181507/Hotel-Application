@@ -2,16 +2,19 @@ import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { QrCode, ConciergeBell } from 'lucide-react';
 import GuestApp from './guest/GuestApp.jsx';
 import DeskApp from './desk/DeskApp.jsx';
+import OwnerApp from './owner/OwnerApp.jsx';
 import Toaster from './components/Toaster.jsx';
 
 // /guest/?room=<token>  -> guest app (opened from the room QR code)
 // /desk                 -> staff screens
+// /owner                -> Signmozo only: hotel subscriptions
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
         <Route path="/guest/*" element={<GuestApp />} />
         <Route path="/desk/*" element={<DeskApp />} />
+        <Route path="/owner/*" element={<OwnerApp />} />
         <Route path="*" element={<Landing />} />
       </Routes>
       <Toaster />
