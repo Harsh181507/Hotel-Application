@@ -116,6 +116,7 @@ function OwnerHome({ token, logout }) {
   const graceDays = data?.graceDays ?? 3;
   const count = (...s) => hotels.filter((h) => s.includes(h.status)).length;
   const monthly = hotels.filter((h) => h.active).reduce((n, h) => n + h.monthlyFeeRupees, 0);
+  const roomsSold = hotels.filter((h) => h.active).reduce((n, h) => n + (h.maxRooms ?? 0), 0);
 
   return (
     <div className="owner">
@@ -137,6 +138,7 @@ function OwnerHome({ token, logout }) {
           <Tile label="Ending in 7 days" value={count('expiring')} tone={count('expiring') ? 'amber' : ''} />
           <Tile label="In grace period" value={count('grace')} tone={count('grace') ? 'amber' : ''} />
           <Tile label="Stopped / suspended" value={count('expired', 'suspended')} tone={count('expired', 'suspended') ? 'red' : ''} />
+          <Tile label="Rooms sold (working hotels)" value={roomsSold} />
           <Tile label="Monthly fees (working hotels)" value={inr(monthly)} />
         </div>
 
@@ -160,7 +162,7 @@ function OwnerHome({ token, logout }) {
                 <div className="owner-hotel">
                   <strong>{h.name}</strong>
                   <span className="muted small">
-                    Admin login: {h.adminLogin || '—'} · {plural(h.rooms, 'room')} · {plural(h.staff, 'staff login')} · {h.guestsIn} guests in now
+                    Admin login: {h.adminLogin || '—'} · {plural(h.staff, 'staff login')} · {h.guestsIn} guests in now
                   </span>
                   {h.note && <span className="muted small">Note: {h.note}</span>}
                 </div>
@@ -170,8 +172,18 @@ function OwnerHome({ token, logout }) {
                   <span className="muted small">{dueText(h, graceDays)}</span>
                 </div>
                 <div className="owner-cell">
+                  <span className="owner-cap">Rooms</span>
+                  <strong className={h.maxRooms != null && h.rooms > h.maxRooms ? 'owner-over' : ''}>
+                    {h.maxRooms == null ? plural(h.rooms, 'room') : `${h.rooms} of ${h.maxRooms}`}
+                  </strong>
+                  <span className="muted small">
+                    {h.maxRooms == null ? 'No limit · set one in Edit' : h.rooms > h.maxRooms ? 'Over the limit' : `${h.maxRooms - h.rooms} more allowed`}
+                  </span>
+                </div>
+                <div className="owner-cell">
                   <span className="owner-cap">Fee / month</span>
                   <strong>{inr(h.monthlyFeeRupees)}</strong>
+                  {h.roomFeeRupees > 0 && <span className="muted small">{inr(h.roomFeeRupees)} per room</span>}
                   <span className="muted small">Last paid {h.lastPaidOn ? fmtDate(h.lastPaidOn) : '—'}</span>
                 </div>
                 <span className={`status ${cls}`}>{label}</span>
@@ -313,8 +325,9 @@ function SuspendResume({ hotel, suspend, call, onClose, onSaved }) {
 }
 
 function EditHotel({ hotel, call, onClose, onSaved }) {
-  const [form, set] = useForm({
-    name: hotel.name, fee: String(hotel.monthlyFeeRupees), note: hotel.note, noEnd: hotel.paidUntil == null, paidUntil: hotel.paidUntil || todayIso(), reason: '',
+  const [form, set, setForm] = useForm({
+    name: hotel.name, fee: String(hotel.monthlyFeeRupees), maxRooms: hotel.maxRooms == null ? '' : String(hotel.maxRooms),
+    roomFee: hotel.roomFeeRupees ? String(hotel.roomFeeRupees) : '', note: hotel.note, noEnd: hotel.paidUntil == null, paidUntil: hotel.paidUntil || todayIso(), reason: '',
   });
   const [error, setError] = useState('');
   const submit = async (e) => {
@@ -322,7 +335,10 @@ function EditHotel({ hotel, call, onClose, onSaved }) {
     try {
       await call(`/api/owner/hotels/${hotel.id}`, {
         method: 'PATCH',
-        body: { name: form.name, monthlyFeeRupees: Number(form.fee || 0), note: form.note, paidUntil: form.noEnd ? null : form.paidUntil, reason: form.reason },
+        body: {
+          name: form.name, monthlyFeeRupees: Number(form.fee || 0), ...planBody(form), note: form.note,
+          paidUntil: form.noEnd ? null : form.paidUntil, reason: form.reason,
+        },
       });
       onSaved('Saved');
     } catch (err) {
@@ -333,7 +349,7 @@ function EditHotel({ hotel, call, onClose, onSaved }) {
     <Modal title={`Edit ${hotel.name}`} onClose={onClose}>
       <form className="stack" onSubmit={submit}>
         <Field label="Hotel name" hint="Guests see this name"><input className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={120} /></Field>
-        <Field label="Monthly fee (₹)"><input className="input" type="number" min="0" step="0.01" value={form.fee} onChange={set('fee')} /></Field>
+        <PlanFields form={form} setForm={setForm} roomsNow={hotel.rooms} />
         <Field label="Private note" hint="Only you see this (contact person, phone, plan…)"><input className="input" value={form.note} onChange={set('note')} maxLength={500} /></Field>
         <Field label="Paid until" hint="To extend after a payment, use “Record payment” instead so it's in the history with the amount">
           <input className="input" type="date" value={form.paidUntil} onChange={set('paidUntil')} disabled={form.noEnd} />
@@ -347,7 +363,46 @@ function EditHotel({ hotel, call, onClose, onSaved }) {
   );
 }
 
-const KIND = { created: 'Hotel created', payment: 'Payment', date_change: 'Date changed', suspended: 'Suspended', resumed: 'Resumed' };
+const planBody = (form) => ({
+  maxRooms: form.maxRooms === '' ? null : Number(form.maxRooms),
+  roomFeeRupees: Number(form.roomFee || 0),
+});
+
+// Rooms allowed + price per room. The monthly fee follows rooms × price
+// while both are filled in; it can still be typed over (discounts).
+function PlanFields({ form, setForm, roomsNow }) {
+  const change = (key) => (e) => setForm((f) => {
+    const next = { ...f, [key]: e.target.value };
+    const rooms = Number(next.maxRooms);
+    const price = Number(next.roomFee);
+    if (key !== 'fee' && rooms > 0 && price > 0) next.fee = String(Math.round(rooms * price * 100) / 100);
+    return next;
+  });
+  const rooms = Number(form.maxRooms);
+  return (
+    <>
+      <div className="owner-2col">
+        <Field label="Rooms allowed" hint={roomsNow != null ? `Set up now: ${roomsNow}. Empty = no limit.` : 'Empty = no limit'}>
+          <input className="input" type="number" min="1" max="10000" step="1" value={form.maxRooms} onChange={change('maxRooms')} />
+        </Field>
+        <Field label="Price per room / month (₹)">
+          <input className="input" type="number" min="0" step="0.01" value={form.roomFee} onChange={change('roomFee')} />
+        </Field>
+      </div>
+      <Field
+        label="Monthly fee (₹)"
+        hint={rooms > 0 && Number(form.roomFee) > 0 ? `${rooms} rooms × ${inr(form.roomFee)} = ${inr(rooms * Number(form.roomFee))}. You can type a different amount (discount).` : 'What the hotel pays you each month'}
+      >
+        <input className="input" type="number" min="0" step="0.01" value={form.fee} onChange={change('fee')} />
+      </Field>
+      {roomsNow != null && rooms > 0 && rooms < roomsNow && (
+        <p className="alert alert-error">This hotel already has {roomsNow} rooms. Existing rooms keep working, but they cannot add more until they are under {rooms}.</p>
+      )}
+    </>
+  );
+}
+
+const KIND = { created: 'Hotel created', payment: 'Payment', date_change: 'Date changed', suspended: 'Suspended', resumed: 'Resumed', plan_change: 'Plan changed' };
 
 function HotelHistory({ hotel, call, onClose, onDownload }) {
   const [log, setLog] = useState(null);
@@ -387,7 +442,7 @@ const newPassword = () => {
 
 function NewHotel({ call, onClose, onSaved }) {
   const [form, set, setForm] = useForm({
-    name: '', adminName: 'Admin', adminLogin: '', adminPassword: newPassword(), fee: '', paidUntil: addMonths(todayIso(), 1), note: '',
+    name: '', adminName: 'Admin', adminLogin: '', adminPassword: newPassword(), fee: '', maxRooms: '', roomFee: '', paidUntil: addMonths(todayIso(), 1), note: '',
   });
   const [error, setError] = useState('');
   const [created, setCreated] = useState(null);
@@ -399,7 +454,7 @@ function NewHotel({ call, onClose, onSaved }) {
         method: 'POST',
         body: {
           name: form.name, adminName: form.adminName, adminLogin: form.adminLogin, adminPassword: form.adminPassword,
-          monthlyFeeRupees: Number(form.fee || 0), paidUntil: form.paidUntil || null, note: form.note,
+          monthlyFeeRupees: Number(form.fee || 0), ...planBody(form), paidUntil: form.paidUntil || null, note: form.note,
         },
       });
       setCreated(h);
@@ -442,10 +497,8 @@ function NewHotel({ call, onClose, onSaved }) {
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setForm((f) => ({ ...f, adminPassword: newPassword() }))}>New</button>
           </div>
         </Field>
-        <div className="owner-2col">
-          <Field label="Monthly fee (₹)"><input className="input" type="number" min="0" step="0.01" value={form.fee} onChange={set('fee')} /></Field>
-          <Field label="Paid until" hint="First month, trial end…"><input className="input" type="date" value={form.paidUntil} onChange={set('paidUntil')} required /></Field>
-        </div>
+        <PlanFields form={form} setForm={setForm} />
+        <Field label="Paid until" hint="First month, trial end…"><input className="input" type="date" value={form.paidUntil} onChange={set('paidUntil')} required /></Field>
         <Field label="Private note"><input className="input" value={form.note} onChange={set('note')} maxLength={500} placeholder="Contact person, phone…" /></Field>
         {error && <p className="alert alert-error">{error}</p>}
         <button className="btn btn-primary btn-block btn-lg"><Building2 size={18} /> Create hotel</button>

@@ -343,12 +343,16 @@ ALTER TABLE hotels ADD COLUMN IF NOT EXISTS paid_until DATE;
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS suspended BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS monthly_fee_paise BIGINT NOT NULL DEFAULT 0 CHECK (monthly_fee_paise >= 0);
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS owner_note TEXT NOT NULL DEFAULT '';
+-- Per-room plans: how many rooms the hotel may set up (NULL = no limit) and
+-- the price per room per month. The hotel's admin cannot add rooms past it.
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS max_rooms INT CHECK (max_rooms IS NULL OR max_rooms >= 0);
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS room_fee_paise BIGINT NOT NULL DEFAULT 0 CHECK (room_fee_paise >= 0);
 
 -- Every payment and change, kept forever (the Excel/CSV download comes from here).
 CREATE TABLE IF NOT EXISTS subscription_log (
   id               SERIAL PRIMARY KEY,
   hotel_id         INT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
-  kind             TEXT NOT NULL CHECK (kind IN ('created', 'payment', 'date_change', 'suspended', 'resumed')),
+  kind             TEXT NOT NULL,
   amount_paise     BIGINT NOT NULL DEFAULT 0 CHECK (amount_paise >= 0),
   months           INT NOT NULL DEFAULT 0 CHECK (months BETWEEN 0 AND 36),
   paid_on          DATE,
@@ -359,6 +363,9 @@ CREATE TABLE IF NOT EXISTS subscription_log (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS subscription_log_hotel ON subscription_log (hotel_id, created_at);
+ALTER TABLE subscription_log DROP CONSTRAINT IF EXISTS subscription_log_kind_check;
+ALTER TABLE subscription_log ADD CONSTRAINT subscription_log_kind_check
+  CHECK (kind IN ('created', 'payment', 'date_change', 'suspended', 'resumed', 'plan_change'));
 
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the

@@ -6,7 +6,7 @@ import { Router } from 'express';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { config } from '../config.js';
-import { query } from '../db/pool.js';
+import { query, transaction } from '../db/pool.js';
 import { requireAdmin, requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newAccessCode, newRoomToken } from '../lib/codes.js';
@@ -94,10 +94,22 @@ router.get('/rooms', desk, async (req, res) => {
 // POST /api/staff/rooms  { number: "111" }   (admin)
 router.post('/rooms', requireAdmin, async (req, res) => {
   const { number } = z.object({ number: z.string().trim().min(1).max(20) }).parse(req.body);
-  const { rows: [room] } = await query(
-    'INSERT INTO rooms (hotel_id, number, qr_token, floor) VALUES ($1, $2, $3, $4) RETURNING id, number, qr_token, hk_status, dnd',
-    [req.user.hotelId, number, newRoomToken(), floorOf(number)],
-  );
+  // The plan's room limit (set by Signmozo on the owner page). Locking the
+  // hotel row makes two rooms added at the same moment wait for each other.
+  const room = await transaction(async (db) => {
+    const { rows: [plan] } = await db.query('SELECT max_rooms FROM hotels WHERE id = $1 FOR UPDATE', [req.user.hotelId]);
+    if (plan?.max_rooms != null) {
+      const { rows: [{ n }] } = await db.query('SELECT count(*)::int AS n FROM rooms WHERE hotel_id = $1', [req.user.hotelId]);
+      if (n >= plan.max_rooms) {
+        throw new HttpError(403, `Your plan allows ${plan.max_rooms} rooms and all are set up. Contact Signmozo to add more rooms.`);
+      }
+    }
+    const { rows: [r] } = await db.query(
+      'INSERT INTO rooms (hotel_id, number, qr_token, floor) VALUES ($1, $2, $3, $4) RETURNING id, number, qr_token, hk_status, dnd',
+      [req.user.hotelId, number, newRoomToken(), floorOf(number)],
+    );
+    return r;
+  });
   res.status(201).json({ id: room.id, number: room.number, link: roomLink(room.qr_token), hkStatus: room.hk_status, dnd: room.dnd, stay: null });
 });
 
@@ -319,7 +331,14 @@ const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use HH:MM, e.g. 22:0
 // Read-only: only Signmozo changes the subscription (owner page).
 router.get('/subscription', async (req, res) => {
   const sub = await subscriptionOf(req.user.hotelId);
-  res.json({ status: sub.status, paidUntil: sub.paidUntil, daysLeft: sub.daysLeft, graceDays: sub.graceDays });
+  const { rows: [plan] } = await query(
+    'SELECT h.max_rooms, (SELECT count(*)::int FROM rooms r WHERE r.hotel_id = h.id) AS rooms FROM hotels h WHERE h.id = $1',
+    [req.user.hotelId],
+  );
+  res.json({
+    status: sub.status, paidUntil: sub.paidUntil, daysLeft: sub.daysLeft, graceDays: sub.graceDays,
+    maxRooms: plan.max_rooms, roomsUsed: plan.rooms,
+  });
 });
 
 router.get('/settings', desk, async (req, res) => {

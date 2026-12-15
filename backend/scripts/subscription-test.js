@@ -68,11 +68,16 @@ try {
   const login = `subtest${stamp}`;
   const hotel = await must(call('POST', '/api/owner/hotels', {
     token: owner,
-    body: { name: `Sub Test ${stamp}`, adminLogin: login, adminPassword: 'TestHotel123!', monthlyFeeRupees: 2999, paidUntil: shift(10) },
+    body: {
+      name: `Sub Test ${stamp}`, adminLogin: login, adminPassword: 'TestHotel123!', monthlyFeeRupees: 2999, paidUntil: shift(10),
+      maxRooms: 5, roomFeeRupees: 600,
+    },
   }), 201);
   assert.equal(hotel.status, 'active');
   assert.equal(hotel.daysLeft, 10);
   assert.equal(hotel.monthlyFeeRupees, 2999);
+  assert.equal(hotel.maxRooms, 5);
+  assert.equal(hotel.roomFeeRupees, 600);
   ok(`hotel created, paid until ${hotel.paidUntil} (10 days left)`);
 
   // Hotel staff and a guest
@@ -93,6 +98,22 @@ try {
   const { rows: [raw] } = await pool.query('SELECT paid_until::text AS p FROM hotels WHERE id = $1', [hotel.id]);
   assert.equal(raw.p, shift(10));
   ok('hotel settings cannot change the end date');
+
+  // ---- room limit ----
+  let plan = await must(call('PATCH', `/api/owner/hotels/${hotel.id}`, { token: owner, body: { maxRooms: 2, reason: 'test plan' } }));
+  assert.equal(plan.maxRooms, 2);
+  await must(call('POST', '/api/staff/rooms', { token: staff, body: { number: '902' } }), 201);
+  const full = await call('POST', '/api/staff/rooms', { token: staff, body: { number: '903' } });
+  assert.equal(full.status, 403);
+  assert.match(full.data.error, /allows 2 rooms/);
+  // Two at once while one place is free: only one may get it.
+  plan = await must(call('PATCH', `/api/owner/hotels/${hotel.id}`, { token: owner, body: { maxRooms: 3 } }));
+  const race = await Promise.all(['904', '905', '906'].map((n) => call('POST', '/api/staff/rooms', { token: staff, body: { number: n } })));
+  assert.deepEqual(race.map((x) => x.status).sort(), [201, 403, 403]);
+  sub = await must(call('GET', '/api/staff/subscription', { token: staff }));
+  assert.equal(sub.maxRooms, 3);
+  assert.equal(sub.roomsUsed, 3);
+  ok('room limit: the hotel cannot add rooms past its plan, even several at once');
 
   // ---- suspend: everything stops at once ----
   const staffSock = await connect(staff);
@@ -178,7 +199,7 @@ try {
   const log = await must(call('GET', `/api/owner/hotels/${hotel.id}/log`, { token: owner }));
   assert.deepEqual(
     log.map((l) => l.kind).reverse(),
-    ['created', 'suspended', 'resumed', 'date_change', 'date_change', 'payment', 'payment'],
+    ['created', 'plan_change', 'plan_change', 'suspended', 'resumed', 'date_change', 'date_change', 'payment', 'payment'],
   );
   const csv = await must(call('GET', `/api/owner/log.csv?hotel=${hotel.id}`, { token: owner }));
   const lines = csv.trim().split('\r\n');
@@ -186,7 +207,7 @@ try {
   // fetch().text() hides the byte-order mark, so check the raw bytes for it.
   const bytes = new Uint8Array(await (await fetch(`${API}/api/owner/log.csv?hotel=${hotel.id}`, { headers: { authorization: `Bearer ${owner}` } })).arrayBuffer());
   assert.deepEqual([...bytes.slice(0, 3)], [0xEF, 0xBB, 0xBF], 'CSV must start with a UTF-8 BOM for Excel');
-  assert.equal(lines.length, 8);
+  assert.equal(lines.length, 10);
   assert.ok(csv.includes('"\'=HYPERLINK(""x"")"'), 'formula not neutralised');
   ok('history keeps every change; CSV download has all rows and is safe for Excel');
 

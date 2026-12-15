@@ -16,10 +16,12 @@ export default function Rooms({ call, socket, isAdmin }) {
   const [credentials, setCredentials] = useState(null);
   const [qrRoom, setQrRoom] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [plan, setPlan] = useState(null);
 
   const load = useCallback(() => {
     call('/api/staff/rooms').then(setRooms).catch(() => setRooms([]));
-  }, [call]);
+    if (isAdmin) call('/api/staff/subscription').then(setPlan).catch(() => {});
+  }, [call, isAdmin]);
 
   useEffect(() => { load(); }, [load]);
   useSocketEvents(socket, { 'stay:updated': load, 'room:updated': load }, [load]);
@@ -62,8 +64,23 @@ export default function Rooms({ call, socket, isAdmin }) {
         <div>
           <h1 className="page-title">Rooms</h1>
           {rooms && <p className="muted">{rooms.length - free} occupied · {free} free</p>}
+          {plan?.maxRooms != null && rooms && (
+            <p className="muted small">
+              {rooms.length} of {plan.maxRooms} rooms on your plan
+              {rooms.length >= plan.maxRooms && ' · contact Signmozo to add more'}
+            </p>
+          )}
         </div>
-        {isAdmin && <button className="btn btn-secondary" onClick={() => setAdding(true)}><Plus size={16} /> Add room</button>}
+        {isAdmin && (
+          <button
+            className="btn btn-secondary"
+            onClick={() => setAdding(true)}
+            disabled={plan?.maxRooms != null && (rooms?.length ?? 0) >= plan.maxRooms}
+            title={plan?.maxRooms != null && (rooms?.length ?? 0) >= plan.maxRooms ? `Your plan allows ${plan.maxRooms} rooms` : undefined}
+          >
+            <Plus size={16} /> Add room
+          </button>
+        )}
       </div>
 
       {rooms === null && <div className="chat-empty"><span className="spinner" /></div>}

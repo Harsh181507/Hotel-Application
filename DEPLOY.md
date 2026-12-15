@@ -59,6 +59,10 @@ Add variable, 12+ characters, keep it secret) and open `https://<your-address>/o
 
 - **New hotel**: creates the hotel and its first admin login, with a paid-until
   date. Give the login details it shows to the hotel.
+- **Rooms allowed + price per room**: the hotel's admin can add rooms only up
+  to this number (website and Android app). The monthly fee is worked out as
+  rooms × price; type a different amount for a discount. Change it any time
+  with **Edit**; every change is kept in the history. Empty = no limit.
 - **Record payment** when a hotel pays you (amount, months, date, UPI/bank
   reference). The new end date is worked out for you:
   - paid on time or early → the months are added to the current end date;

@@ -50,6 +50,8 @@ router.use((req, _res, next) => {
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD')
   .refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), 'not a real date');
 const rupees = z.coerce.number().min(0).max(10_000_000);
+// Rooms allowed by the plan; null = no limit.
+const roomLimit = z.coerce.number().int().min(1).max(10_000).nullable();
 const toPaise = (r) => Math.round(r * 100);
 const hotelId = (req) => {
   const id = Number(req.params.id);
@@ -59,7 +61,7 @@ const hotelId = (req) => {
 
 const HOTEL_SELECT = `
   SELECT h.id, h.name, h.created_at::date::text AS created_on, h.paid_until::text AS paid_until, h.suspended,
-         h.monthly_fee_paise, h.owner_note, (h.paid_until - ${HOTEL_TODAY}) AS days_left, ${HOTEL_ACTIVE} AS active,
+         h.monthly_fee_paise, h.owner_note, h.max_rooms, h.room_fee_paise, (h.paid_until - ${HOTEL_TODAY}) AS days_left, ${HOTEL_ACTIVE} AS active,
          (SELECT count(*)::int FROM rooms r WHERE r.hotel_id = h.id) AS rooms,
          (SELECT count(*)::int FROM staff s WHERE s.hotel_id = h.id AND s.active) AS staff,
          (SELECT count(*)::int FROM stays st WHERE st.hotel_id = h.id AND st.active) AS guests_in,
@@ -74,6 +76,8 @@ const shape = (r) => ({
   paidUntil: r.paid_until,
   suspended: r.suspended,
   monthlyFeeRupees: Number(r.monthly_fee_paise) / 100,
+  maxRooms: r.max_rooms,
+  roomFeeRupees: Number(r.room_fee_paise) / 100,
   note: r.owner_note,
   daysLeft: r.days_left,
   status: statusOf(r),
@@ -110,6 +114,8 @@ router.post('/hotels', async (req, res) => {
     adminLogin: z.string().trim().toLowerCase().regex(/^[a-z0-9._@+-]{3,100}$/, 'use 3-100 letters, digits, dots or @'),
     adminPassword: z.string().min(8).max(200),
     monthlyFeeRupees: rupees.default(0),
+    maxRooms: roomLimit.default(null),
+    roomFeeRupees: rupees.default(0),
     paidUntil: date.nullable(),
     note: z.string().trim().max(500).default(''),
   }).parse(req.body);
@@ -119,8 +125,9 @@ router.post('/hotels', async (req, res) => {
   try {
     id = await transaction(async (db) => {
       const { rows: [h] } = await db.query(
-        `INSERT INTO hotels (name, paid_until, monthly_fee_paise, owner_note) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [b.name, b.paidUntil, toPaise(b.monthlyFeeRupees), b.note],
+        `INSERT INTO hotels (name, paid_until, monthly_fee_paise, owner_note, max_rooms, room_fee_paise)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [b.name, b.paidUntil, toPaise(b.monthlyFeeRupees), b.note, b.maxRooms, toPaise(b.roomFeeRupees)],
       );
       await db.query(
         `INSERT INTO staff (hotel_id, name, email, password_hash, role) VALUES ($1, $2, $3, $4, 'admin')`,
@@ -128,7 +135,7 @@ router.post('/hotels', async (req, res) => {
       );
       await db.query(
         `INSERT INTO subscription_log (hotel_id, kind, note, new_paid_until) VALUES ($1, 'created', $2, $3)`,
-        [h.id, `Hotel created, admin login ${b.adminLogin}`, b.paidUntil],
+        [h.id, `Hotel created, admin login ${b.adminLogin}, ${b.maxRooms ? `${b.maxRooms} rooms allowed` : 'no room limit'}`, b.paidUntil],
       );
       return h.id;
     });
@@ -176,6 +183,8 @@ router.patch('/hotels/:id', async (req, res) => {
   const b = z.object({
     name: z.string().trim().min(2).max(120).optional(),
     monthlyFeeRupees: rupees.optional(),
+    maxRooms: roomLimit.optional(),
+    roomFeeRupees: rupees.optional(),
     note: z.string().trim().max(500).optional(),
     paidUntil: date.nullable().optional(),
     suspended: z.boolean().optional(),
@@ -184,7 +193,7 @@ router.patch('/hotels/:id', async (req, res) => {
 
   const hotel = await transaction(async (db) => {
     const { rows: [cur] } = await db.query(
-      'SELECT paid_until::text AS paid_until, suspended FROM hotels WHERE id = $1 FOR UPDATE', [id],
+      'SELECT paid_until::text AS paid_until, suspended, max_rooms, room_fee_paise, monthly_fee_paise FROM hotels WHERE id = $1 FOR UPDATE', [id],
     );
     if (!cur) throw notFound('Hotel not found');
     const sets = [];
@@ -193,6 +202,25 @@ router.patch('/hotels/:id', async (req, res) => {
     if (b.name !== undefined) set('name', b.name);
     if (b.monthlyFeeRupees !== undefined) set('monthly_fee_paise', toPaise(b.monthlyFeeRupees));
     if (b.note !== undefined) set('owner_note', b.note);
+    if (b.roomFeeRupees !== undefined) set('room_fee_paise', toPaise(b.roomFeeRupees));
+    // Plan changes (rooms allowed, price) go in the history for billing.
+    const plan = [];
+    if (b.maxRooms !== undefined && b.maxRooms !== cur.max_rooms) {
+      set('max_rooms', b.maxRooms);
+      plan.push(`Rooms allowed ${cur.max_rooms ?? 'no limit'} → ${b.maxRooms ?? 'no limit'}`);
+    }
+    if (b.roomFeeRupees !== undefined && toPaise(b.roomFeeRupees) !== Number(cur.room_fee_paise)) {
+      plan.push(`Price per room ₹${Number(cur.room_fee_paise) / 100} → ₹${b.roomFeeRupees}`);
+    }
+    if (b.monthlyFeeRupees !== undefined && toPaise(b.monthlyFeeRupees) !== Number(cur.monthly_fee_paise)) {
+      plan.push(`Monthly fee ₹${Number(cur.monthly_fee_paise) / 100} → ₹${b.monthlyFeeRupees}`);
+    }
+    if (plan.length) {
+      await db.query(
+        `INSERT INTO subscription_log (hotel_id, kind, note, prev_paid_until, new_paid_until) VALUES ($1, 'plan_change', $2, $3, $3)`,
+        [id, [plan.join(' · '), b.reason].filter(Boolean).join(' · '), cur.paid_until],
+      );
+    }
     if (b.paidUntil !== undefined && b.paidUntil !== cur.paid_until) {
       set('paid_until', b.paidUntil);
       await db.query(
@@ -227,7 +255,9 @@ router.get('/hotels/:id/log', async (req, res) => {
 });
 
 // GET /api/owner/log.csv[?hotel=<id>]  -> opens in Excel
-const KIND_LABEL = { created: 'Hotel created', payment: 'Payment', date_change: 'Date changed', suspended: 'Suspended', resumed: 'Resumed' };
+const KIND_LABEL = {
+  created: 'Hotel created', payment: 'Payment', date_change: 'Date changed', suspended: 'Suspended', resumed: 'Resumed', plan_change: 'Plan changed',
+};
 // Quotes every cell; a leading = + - @ is neutralised so Excel never runs it as a formula.
 const cell = (v) => {
   let s = v == null ? '' : String(v);
