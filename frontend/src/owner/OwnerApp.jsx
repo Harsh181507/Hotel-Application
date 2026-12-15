@@ -29,7 +29,7 @@ function OwnerLogin({ onLogin, notice }) {
     try {
       onLogin(await api('/api/owner/login', { method: 'POST', body: { password } }));
     } catch (err) {
-      setError(err.status === 404 ? 'The owner page is not switched on. Set OWNER_PASSWORD on the server.' : err.message);
+      setError(err.status === 404 ? 'The owner page is off. On Render, set OWNER_PASSWORD to at least 12 characters, then save and redeploy.' : err.message);
       setBusy(false);
     }
   };
