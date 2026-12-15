@@ -53,8 +53,8 @@ function DeskLogin({ onLogin, notice }) {
   return (
     <div className="center-screen">
       <form className="card auth-card" onSubmit={submit}>
-        <div className="brand brand-lg">Anemos</div>
-        <p className="eyebrow">Staff login</p>
+        <div className="brand brand-lg">Hotel Concierge</div>
+        <p className="eyebrow">Staff login · by Signmozo</p>
         {notice && <p className="alert alert-info">{notice}</p>}
         <Field label="Email or username">
           <input
@@ -106,6 +106,9 @@ function DeskShell({ session, logout }) {
   const [conversations, setConversations] = useState([]);
   const [counts, setCounts] = useState({ tasks: 0, orders: 0, rooms: 0, payments: 0 });
   const [alertsOn, setAlertsOn] = useState(!alertsBlocked());
+  // The hotel's own name (Signmozo can rename it on the owner page).
+  const [hotelName, setHotelName] = useState(staff.hotelName || '');
+  useEffect(() => { call('/api/staff/hotel').then((h) => setHotelName(h.name)).catch(() => {}); }, [call]);
   const timer = useRef();
   const pendingChatAlerts = useRef(new Map());
   const can = (page) => PAGES[page].roles.includes(role);
@@ -202,8 +205,9 @@ function DeskShell({ session, logout }) {
   const unread = conversations.reduce((n, c) => n + c.unread, 0);
   useEffect(() => {
     const total = unread + counts.tasks + counts.orders + counts.payments;
-    document.title = total ? `(${total}) Staff · Anemos` : 'Staff · Anemos';
-  }, [unread, counts]);
+    const name = hotelName || 'Hotel Concierge';
+    document.title = total ? `(${total}) Staff · ${name}` : `Staff · ${name}`;
+  }, [unread, counts, hotelName]);
 
   const badge = { inbox: unread, tasks: counts.tasks, orders: counts.orders, housekeeping: counts.rooms, bills: counts.payments };
   const pageOrder = ORDER_FOR_ROLE[role] ?? Object.keys(PAGES);
@@ -214,7 +218,8 @@ function DeskShell({ session, logout }) {
     <div className="desk">
       <aside className="desk-nav">
         <div className="desk-brand">
-          <div className="brand">Anemos</div>
+          <div className="brand">{hotelName || 'Hotel Concierge'}</div>
+          <span className="brand-by">Hotel Concierge by Signmozo</span>
           <span className={`presence ${connected ? 'on' : ''}`}>{connected ? 'Live' : 'Reconnecting…'}</span>
         </div>
         <nav>

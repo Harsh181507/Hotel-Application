@@ -71,7 +71,7 @@ fun StaffLoginScreen(onBack: () -> Unit) {
         HcCard {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Hotel Concierge", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
-                Text("STAFF LOGIN", style = MaterialTheme.typography.labelMedium, color = HC.Muted)
+                Text("STAFF LOGIN · BY SIGNMOZO", style = MaterialTheme.typography.labelMedium, color = HC.Muted)
                 Spacer(Modifier.height(20.dp))
                 SessionStore.notice?.let { InfoText(it); Spacer(Modifier.height(12.dp)) }
                 Field(login, { login = it }, "Email or username", keyboardType = KeyboardType.Email)

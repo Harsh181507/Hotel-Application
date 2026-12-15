@@ -84,7 +84,7 @@ export function createApp() {
     });
   } else {
     app.get('/', (_req, res) => {
-      res.json({ name: 'Anemos Concierge API', status: 'running', health: '/health' });
+      res.json({ name: 'Hotel Concierge API by Signmozo', status: 'running', health: '/health' });
     });
   }
 

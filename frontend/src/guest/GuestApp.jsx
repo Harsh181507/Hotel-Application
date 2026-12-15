@@ -24,7 +24,8 @@ export default function GuestApp() {
     return (
       <div className="center-screen">
         <div className="card auth-card">
-          <div className="brand brand-lg">Anemos</div>
+          <div className="brand brand-lg">Hotel Concierge</div>
+          <p className="eyebrow">by Signmozo</p>
           <div className="landing-row"><QrCode size={22} /><p>Please scan the QR code placed in your room to open the concierge.</p></div>
         </div>
       </div>
@@ -61,7 +62,7 @@ function GuestHome({ session, room, logout }) {
     <div className="guest-shell">
       <header className="guest-header">
         <div>
-          <div className="brand">{guest.hotelName || 'Anemos'}</div>
+          <div className="brand">{guest.hotelName || 'Hotel Concierge'}</div>
           <div className="guest-sub">Room {guest.roomNumber} · Welcome, {guest.name.split(' ')[0]}</div>
         </div>
         <button className="icon-btn" onClick={() => logout('')} aria-label="Log out" title="Log out">

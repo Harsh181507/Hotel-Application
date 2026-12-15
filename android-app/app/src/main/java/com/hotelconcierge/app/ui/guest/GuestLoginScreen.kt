@@ -85,6 +85,7 @@ fun GuestLoginScreen(link: RoomLink, onScanAgain: () -> Unit) {
         HcCard {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(room?.hotelName ?: "Welcome", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+                Text("Hotel Concierge by Signmozo", style = MaterialTheme.typography.labelMedium, color = HC.Muted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
                 if (roomError != null) {
                     ErrorText(roomError)

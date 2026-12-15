@@ -20,7 +20,7 @@ router.post('/staff/login', staffLoginLimiter, async (req, res) => {
   }).parse(req.body);
 
   const { rows: [staff] } = await query(
-    `SELECT s.*, ${HOTEL_ACTIVE} AS hotel_active FROM staff s JOIN hotels h ON h.id = s.hotel_id
+    `SELECT s.*, h.name AS hotel_name, ${HOTEL_ACTIVE} AS hotel_active FROM staff s JOIN hotels h ON h.id = s.hotel_id
       WHERE s.email = $1 AND s.active`,
     [email],
   );
@@ -31,7 +31,7 @@ router.post('/staff/login', staffLoginLimiter, async (req, res) => {
   if (!staff.hotel_active) throw new HttpError(403, STAFF_BLOCKED);
   res.json({
     token: signStaffToken(staff),
-    staff: { id: staff.id, name: staff.name, email: staff.email, role: staff.role },
+    staff: { id: staff.id, name: staff.name, email: staff.email, role: staff.role, hotelName: staff.hotel_name },
   });
 });
 

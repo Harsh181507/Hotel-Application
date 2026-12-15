@@ -22,7 +22,8 @@ if (admins === 0 && password.length < 8) {
 let { rows: [hotel] } = await pool.query('SELECT id FROM hotels ORDER BY id LIMIT 1');
 const newHotel = !hotel;
 if (newHotel) {
-  ({ rows: [hotel] } = await pool.query(`INSERT INTO hotels (name) VALUES ('Anemos') RETURNING id`));
+  // First hotel of a new install; rename it any time on the owner page.
+  ({ rows: [hotel] } = await pool.query('INSERT INTO hotels (name) VALUES ($1) RETURNING id', [process.env.SEED_HOTEL_NAME || 'My Hotel']));
 }
 
 let adminCreated = 0;
@@ -42,7 +43,7 @@ if (newHotel) {
     );
   }
   const faqs = [
-    ['Wi-Fi', 'What is the Wi-Fi password?', 'Network: Anemos-Guest\nPassword: welcome2026'],
+    ['Wi-Fi', 'What is the Wi-Fi password?', 'Network: Hotel-Guest\nPassword: [set your Wi-Fi password in Answers]'],
     ['Dining', 'What are the breakfast timings?', 'Breakfast is served 7:00 to 10:30 AM in the ground-floor restaurant.'],
     ['Stay', 'What is the check-out time?', 'Check-out is at 11:00 AM. Ask the front desk for a late check-out.'],
     ['Nearby', 'Is there a pharmacy nearby?', 'Apollo Pharmacy, 300 m left of the main gate, open 24 hours.'],

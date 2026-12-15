@@ -327,6 +327,12 @@ const SETTINGS_COLUMNS = `name, autopilot_mode, night_start, night_end, timezone
   tax_other_pct::float AS tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes`;
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use HH:MM, e.g. 22:00');
 
+// GET /api/staff/hotel  -> the hotel's name for the staff screens (set on the owner page).
+router.get('/hotel', async (req, res) => {
+  const { rows: [h] } = await query('SELECT name FROM hotels WHERE id = $1', [req.user.hotelId]);
+  res.json({ name: h?.name ?? '' });
+});
+
 // GET /api/staff/subscription  -> the front desk's renewal reminder.
 // Read-only: only Signmozo changes the subscription (owner page).
 router.get('/subscription', async (req, res) => {

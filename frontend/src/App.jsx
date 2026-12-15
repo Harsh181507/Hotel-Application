@@ -26,8 +26,8 @@ function Landing() {
   return (
     <div className="center-screen">
       <div className="card auth-card">
-        <div className="brand brand-lg">Anemos</div>
-        <p className="eyebrow">Boutique living &amp; spa</p>
+        <div className="brand brand-lg">Hotel Concierge</div>
+        <p className="eyebrow">by Signmozo</p>
         <div className="landing-row">
           <QrCode size={22} />
           <p>Guests: scan the QR code in your room to open the concierge.</p>

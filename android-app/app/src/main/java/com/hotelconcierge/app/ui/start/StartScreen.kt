@@ -48,6 +48,8 @@ fun StartScreen(onGuest: () -> Unit, onStaff: () -> Unit) {
         }
         Spacer(Modifier.height(18.dp))
         Text("Hotel Concierge", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+        Text("by Signmozo", style = MaterialTheme.typography.labelMedium, color = HC.Muted, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
         Text("Everything for your stay, in one place", color = HC.Muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(32.dp))
         SessionStore.notice?.let { InfoText(it); Spacer(Modifier.height(16.dp)) }

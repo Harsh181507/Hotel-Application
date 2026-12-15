@@ -31,8 +31,8 @@ export default function GuestLogin({ room, onLogin, notice }) {
   return (
     <div className="center-screen guest-login">
       <form className="card auth-card" onSubmit={submit}>
-        <div className="brand brand-lg">{info?.hotelName || 'Anemos'}</div>
-        <p className="eyebrow">Boutique living &amp; spa</p>
+        <div className="brand brand-lg">{info?.hotelName || 'Hotel Concierge'}</div>
+        <p className="eyebrow">Guest concierge</p>
 
         {roomError ? (
           <p className="alert alert-error">{roomError}</p>
@@ -74,6 +74,7 @@ export default function GuestLogin({ room, onLogin, notice }) {
             </button>
           </>
         )}
+        <p className="by-signmozo">Hotel Concierge by Signmozo</p>
       </form>
     </div>
   );
