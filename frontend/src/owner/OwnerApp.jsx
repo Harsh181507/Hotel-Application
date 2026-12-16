@@ -91,7 +91,9 @@ function OwnerHome({ token, logout }) {
   const call = useMemo(() => createClient(token, expire), [token, expire]);
   const [data, setData] = useState(null);
   const [dialog, setDialog] = useState(null); // { kind, hotel }
-  const load = useCallback(() => call('/api/owner/hotels').then(setData).catch((e) => toast(e.message, 'error')), [call]);
+  // A 401 already logs out with its own notice; don't repeat it as a pop-up.
+  const load = useCallback(() => call('/api/owner/hotels').then(setData)
+    .catch((e) => { if (e.status !== 401) toast(e.message, 'error'); }), [call]);
   useEffect(() => { load(); }, [load]);
   const close = () => setDialog(null);
   const saved = (msg) => { if (msg) toast(msg, 'success'); close(); load(); };

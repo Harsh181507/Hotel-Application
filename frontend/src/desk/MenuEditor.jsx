@@ -7,8 +7,10 @@ import Modal from '../components/Modal.jsx';
 import Field from '../components/Field.jsx';
 import { VegMark } from '../guest/GuestMenu.jsx';
 
-// Shrinks a photo in the browser to max 900 px JPEG (~50-150 KB) before upload.
-export function shrinkImage(file, maxSide = 900) {
+// Shrinks a photo in the browser before upload. Menu photos show at about
+// 112 px, so 480 px JPEG (~20-40 KB) stays sharp on phones and saves bandwidth.
+// The payment QR passes a bigger size so it still scans.
+export function shrinkImage(file, maxSide = 480, quality = 0.75) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -19,7 +21,7 @@ export function shrinkImage(file, maxSide = 900) {
       canvas.height = Math.round(img.height * scale);
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.8));
+      resolve(canvas.toDataURL('image/jpeg', quality));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file is not a picture')); };
     img.src = url;

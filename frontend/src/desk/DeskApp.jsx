@@ -113,29 +113,50 @@ function DeskShell({ session, logout }) {
   const pendingChatAlerts = useRef(new Map());
   const can = (page) => PAGES[page].roles.includes(role);
 
-  const reload = useCallback(() => {
-    if (desk) call('/api/staff/conversations').then(setConversations).catch(() => {});
-    if (desk) call('/api/staff/billing/payments/pending').then((p) => setCounts((c) => ({ ...c, payments: p.length }))).catch(() => {});
-    call('/api/staff/requests?status=open').then((r) => setCounts((c) => ({ ...c, tasks: r.length }))).catch(() => {});
-    if (can('orders')) {
-      call('/api/staff/dining/orders').then((o) => setCounts((c) => ({ ...c, orders: o.filter((x) => x.status === 'placed').length }))).catch(() => {});
-    }
-    if (can('housekeeping')) {
-      call('/api/staff/housekeeping/rooms').then((rooms) => setCounts((c) => ({
-        ...c,
-        rooms: rooms.filter((r) => r.hk_status === 'dirty' && (desk || r.hk_assigned_to === staff.id)).length,
-      }))).catch(() => {});
-    }
+  // Each list behind the menu badges loads on its own, so a live event only
+  // re-downloads the list it changes (saves bandwidth on busy hotels).
+  const loaders = useMemo(() => ({
+    conversations: () => desk && call('/api/staff/conversations').then(setConversations).catch(() => {}),
+    payments: () => desk && call('/api/staff/billing/payments/pending').then((p) => setCounts((c) => ({ ...c, payments: p.length }))).catch(() => {}),
+    tasks: () => call('/api/staff/requests?status=open').then((r) => setCounts((c) => ({ ...c, tasks: r.length }))).catch(() => {}),
+    orders: () => can('orders') && call('/api/staff/dining/orders')
+      .then((o) => setCounts((c) => ({ ...c, orders: o.filter((x) => x.status === 'placed').length }))).catch(() => {}),
+    rooms: () => can('housekeeping') && call('/api/staff/housekeeping/rooms').then((rooms) => setCounts((c) => ({
+      ...c,
+      rooms: rooms.filter((r) => r.hk_status === 'dirty' && (desk || r.hk_assigned_to === staff.id)).length,
+    }))).catch(() => {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [call, desk, role, staff.id]);
+  }), [call, desk, role, staff.id]);
+  const reloadAll = useCallback(() => Object.values(loaders).forEach((load) => load()), [loaders]);
 
-  // Many events can arrive together; reload at most every 300 ms.
-  const scheduleReload = useCallback(() => {
+  // Many events can arrive together: collect which lists changed and reload
+  // each of them once, 300 ms after the last event.
+  const pending = useRef(new Set());
+  const scheduleReload = useCallback((...lists) => {
+    lists.forEach((l) => pending.current.add(l));
     clearTimeout(timer.current);
-    timer.current = setTimeout(reload, 300);
-  }, [reload]);
+    timer.current = setTimeout(() => {
+      const due = [...pending.current];
+      pending.current.clear();
+      due.forEach((l) => loaders[l]?.());
+    }, 300);
+  }, [loaders]);
 
-  useEffect(() => { reload(); }, [reload]);
+  // A chat message updates the conversation list in place: no download.
+  const applyMessage = useCallback((m) => {
+    setConversations((list) => {
+      const i = list.findIndex((c) => c.stay_id === m.stay_id);
+      if (i < 0) { scheduleReload('conversations'); return list; }
+      const c = {
+        ...list[i], last_body: m.body, last_sender: m.sender, last_at: m.created_at,
+        unread: list[i].unread + (m.sender === 'guest' ? 1 : 0),
+      };
+      return [c, ...list.slice(0, i), ...list.slice(i + 1)];
+    });
+  }, [scheduleReload]);
+
+  const firstConnect = useRef(true);
+  useEffect(() => { reloadAll(); }, [reloadAll]);
   useEffect(() => () => clearTimeout(timer.current), []);
   // Ask for notification permission once after logging in.
   useEffect(() => {
@@ -146,7 +167,7 @@ function DeskShell({ session, logout }) {
 
   useSocketEvents(socket, {
     'message:new': (m) => {
-      scheduleReload();
+      if (desk) applyMessage(m);
       // Requests have their own alert (request:new), so their chat copy stays quiet.
       // Other guest messages wait 2 s: if the autopilot answers, nobody is disturbed.
       if (m.sender === 'guest' && desk && !m.request_id) {
@@ -164,43 +185,48 @@ function DeskShell({ session, logout }) {
         pendingChatAlerts.current.delete(stayId);
       }
     },
-    'messages:read': scheduleReload,
-    'stay:updated': scheduleReload,
+    'messages:read': () => scheduleReload('conversations'),
+    'stay:updated': () => scheduleReload('conversations', 'rooms', 'payments'),
     'request:new': (q) => {
-      scheduleReload();
+      scheduleReload('tasks');
       staffAlert(`${requestType(q.type).label} · Room ${q.room_number}`, q.details || `New ${DEPARTMENTS[q.department]} task`);
     },
-    'request:updated': scheduleReload,
+    'request:updated': () => scheduleReload('tasks'),
     'request:escalated': (q) => {
-      scheduleReload();
+      scheduleReload('tasks');
       staffAlert(`Late: Room ${q.room_number}`, `${requestType(q.type).label} not accepted yet`);
     },
     'order:new': (o) => {
-      scheduleReload();
+      scheduleReload('orders');
       staffAlert(`New order · Room ${o.room_number}`, o.items.map((i) => `${i.quantity}× ${i.name}`).join(', '));
     },
-    'order:updated': scheduleReload,
+    'order:updated': () => scheduleReload('orders'),
     'order:escalated': (o) => {
-      scheduleReload();
+      scheduleReload('orders');
       staffAlert(`Late order · Room ${o.room_number}`, `Order #${o.id} not started yet`);
     },
     'payment:submitted': (p) => {
-      scheduleReload();
+      scheduleReload('payments');
       if (desk) staffAlert(`UPI payment · Room ${p.roomNumber}`, `${rupees(p.amountPaise)}, ref ${p.utr}. Please check and confirm in Bills.`);
     },
-    'bill:updated': scheduleReload,
+    'bill:updated': () => scheduleReload('payments'),
     'table:booked': (t) => { if (can('tables')) alertTableBooked(t); },
     'vehicle:booked': (v) => {
       if (desk) staffAlert(`Vehicle booked · Room ${v.roomNumber}`, `${v.vehicle.name || v.vehicle.type}, ${rangeLabel(v.startLocal, v.endLocal)}`);
     },
     'room:updated': (r) => {
-      scheduleReload();
+      scheduleReload('rooms');
       if (role === 'housekeeping' && r.hk_assigned_to === staff.id && r.hk_status === 'dirty' && r.hk_priority) {
         staffAlert(`Clean room ${r.number}`, r.hk_note || 'Priority cleaning');
       }
     },
-    connect: scheduleReload,
-  }, [scheduleReload, desk, role, staff.id]);
+    // The first connect comes right after the page loaded everything; only a
+    // reconnect (after Wi-Fi drops) needs a fresh copy of every list.
+    connect: () => {
+      if (firstConnect.current) firstConnect.current = false;
+      else scheduleReload(...Object.keys(loaders));
+    },
+  }, [scheduleReload, applyMessage, loaders, desk, role, staff.id]);
 
   const unread = conversations.reduce((n, c) => n + c.unread, 0);
   useEffect(() => {

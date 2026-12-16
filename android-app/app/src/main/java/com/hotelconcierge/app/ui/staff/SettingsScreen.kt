@@ -115,7 +115,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
                 uploading = true
-                runCatching { Api.post<UploadedImage>("/api/staff/dining/images", jsonOf("dataUrl" to photoDataUrl(context, uri))) }
+                runCatching { Api.post<UploadedImage>("/api/staff/dining/images", jsonOf("dataUrl" to photoDataUrl(context, uri, maxSide = 900))) }
                     .onSuccess { qrId = it.id; toast("QR picture added. Tap Save settings to use it.") }
                     .onFailure { toast(it.message ?: "Upload failed") }
                 uploading = false

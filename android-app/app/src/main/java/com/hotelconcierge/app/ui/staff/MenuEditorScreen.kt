@@ -86,13 +86,16 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
-/** Shrinks a picked photo to at most 900 px and returns it as a JPEG data URL (about 50-150 KB). */
-internal suspend fun photoDataUrl(context: Context, uri: Uri): String = withContext(Dispatchers.Default) {
+/**
+ * Shrinks a picked photo and returns it as a JPEG data URL. Menu photos show small,
+ * so 480 px (about 20-40 KB) saves bandwidth; the payment QR passes 900 so it still scans.
+ */
+internal suspend fun photoDataUrl(context: Context, uri: Uri, maxSide: Int = 480): String = withContext(Dispatchers.Default) {
     val source: Bitmap = if (Build.VERSION.SDK_INT >= 28) {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
             val longest = maxOf(info.size.width, info.size.height)
-            if (longest > 900) {
-                val scale = 900f / longest
+            if (longest > maxSide) {
+                val scale = maxSide.toFloat() / longest
                 decoder.setTargetSize((info.size.width * scale).roundToInt(), (info.size.height * scale).roundToInt())
             }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -101,10 +104,10 @@ internal suspend fun photoDataUrl(context: Context, uri: Uri): String = withCont
         @Suppress("DEPRECATION")
         MediaStore.Images.Media.getBitmap(context.contentResolver, uri).let { full ->
             val longest = maxOf(full.width, full.height)
-            if (longest <= 900) full else Bitmap.createScaledBitmap(full, full.width * 900 / longest, full.height * 900 / longest, true)
+            if (longest <= maxSide) full else Bitmap.createScaledBitmap(full, full.width * maxSide / longest, full.height * maxSide / longest, true)
         }
     }
-    var quality = 80
+    var quality = if (maxSide > 600) 85 else 75
     var bytes: ByteArray
     do {
         bytes = ByteArrayOutputStream().also { source.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()

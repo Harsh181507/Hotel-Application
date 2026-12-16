@@ -1,9 +1,13 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { QrCode, ConciergeBell } from 'lucide-react';
-import GuestApp from './guest/GuestApp.jsx';
-import DeskApp from './desk/DeskApp.jsx';
-import OwnerApp from './owner/OwnerApp.jsx';
 import Toaster from './components/Toaster.jsx';
+
+// Each app is its own download, so a guest phone never fetches the staff or
+// owner screens (and vice versa). Saves bandwidth on every new phone.
+const GuestApp = lazy(() => import('./guest/GuestApp.jsx'));
+const DeskApp = lazy(() => import('./desk/DeskApp.jsx'));
+const OwnerApp = lazy(() => import('./owner/OwnerApp.jsx'));
 
 // /guest/?room=<token>  -> guest app (opened from the room QR code)
 // /desk                 -> staff screens
@@ -11,12 +15,14 @@ import Toaster from './components/Toaster.jsx';
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/guest/*" element={<GuestApp />} />
-        <Route path="/desk/*" element={<DeskApp />} />
-        <Route path="/owner/*" element={<OwnerApp />} />
-        <Route path="*" element={<Landing />} />
-      </Routes>
+      <Suspense fallback={<div className="center-screen"><div className="spinner" aria-label="Loading" /></div>}>
+        <Routes>
+          <Route path="/guest/*" element={<GuestApp />} />
+          <Route path="/desk/*" element={<DeskApp />} />
+          <Route path="/owner/*" element={<OwnerApp />} />
+          <Route path="*" element={<Landing />} />
+        </Routes>
+      </Suspense>
       <Toaster />
     </BrowserRouter>
   );

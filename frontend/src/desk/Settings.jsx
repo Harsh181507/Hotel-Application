@@ -47,7 +47,7 @@ export default function Settings({ call }) {
     if (!file) return;
     setUploading(true);
     try {
-      const img = await call('/api/staff/dining/images', { method: 'POST', body: { dataUrl: await shrinkImage(file, 1000) } });
+      const img = await call('/api/staff/dining/images', { method: 'POST', body: { dataUrl: await shrinkImage(file, 1000, 0.85) } });
       set('payment_qr_image_id', img.id);
       toast('QR picture added. Press "Save settings" to use it.', 'success');
     } catch (err) {
