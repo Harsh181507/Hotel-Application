@@ -144,6 +144,8 @@ function OwnerHome({ token, logout }) {
           <Tile label="Monthly fees (working hotels)" value={inr(monthly)} />
         </div>
 
+        {data?.backup && <BackupLine b={data.backup} />}
+
         <div className="owner-head">
           <h1 className="page-title">Hotels</h1>
           <button className="icon-btn" onClick={load} title="Refresh" aria-label="Refresh"><RefreshCw size={18} /></button>
@@ -506,5 +508,26 @@ function NewHotel({ call, onClose, onSaved }) {
         <button className="btn btn-primary btn-block btn-lg"><Building2 size={18} /> Create hotel</button>
       </form>
     </Modal>
+  );
+}
+
+// Guest names and phone numbers are copied to Signmozo's Google Sheet.
+function BackupLine({ b }) {
+  const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
+  let text;
+  let tone = '';
+  if (!b.enabled) {
+    text = 'Guest backup to Google Sheets is off. Set GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_SHEET_ID on the server to switch it on.';
+    tone = 'amber';
+  } else if (b.lastError) {
+    text = `Guest backup is failing (${b.pending} guests waiting, retried every minute): ${b.lastError}`;
+    tone = 'red';
+  } else {
+    text = `Guest backup to Google Sheets is on${b.lastSuccessAt ? ` · last saved ${when(b.lastSuccessAt)}` : ''}${b.pending ? ` · ${b.pending} waiting` : ' · all guests saved'}.`;
+  }
+  return (
+    <p className={`owner-backup ${tone ? `owner-backup-${tone}` : ''}`}>
+      {text} Chats are deleted {b.chatKeepHours} hours after checkout.
+    </p>
   );
 }

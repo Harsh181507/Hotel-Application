@@ -1,5 +1,6 @@
 package com.hotelconcierge.app.ui.staff
 
+import androidx.compose.ui.text.input.KeyboardType
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -144,6 +145,7 @@ fun RoomsScreen(session: Session.Staff, onBack: () -> Unit, onOpenBill: (Int) ->
     checkinRoom?.let { room ->
         var name by remember(room.id) { mutableStateOf("") }
         var login by remember(room.id) { mutableStateOf("") }
+        var phone by remember(room.id) { mutableStateOf("") }
         var error by remember(room.id) { mutableStateOf<String?>(null) }
         var busy by remember(room.id) { mutableStateOf(false) }
         fun suggest(n: String) = n.trim().split(Regex("\\s+")).first().filter { it.isLetterOrDigit() || it == '-' }.let { if (it.isEmpty()) "" else (it + room.number).filter { c -> c.isLetterOrDigit() || c == '-' }.take(32) }
@@ -153,6 +155,7 @@ fun RoomsScreen(session: Session.Staff, onBack: () -> Unit, onOpenBill: (Int) ->
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Field(name, { v -> if (login.isEmpty() || login == suggest(name)) login = suggest(v); name = v }, "Guest name", placeholder = "e.g. Om Sharma")
+                    Field(phone, { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' || c == '-' }.take(20) }, "Phone number (optional)", placeholder = "e.g. +91 98765 43210", keyboardType = KeyboardType.Phone, supporting = "Kept as a backup with the guest's name")
                     Field(login, { login = it.filter { c -> c.isLetterOrDigit() || c == '-' }.take(32) }, "Guest ID (guest types this + code)", supporting = "At least 3 letters, digits or dashes")
                     ErrorText(error)
                 }
@@ -161,7 +164,7 @@ fun RoomsScreen(session: Session.Staff, onBack: () -> Unit, onOpenBill: (Int) ->
                 TextButton(enabled = !busy && name.isNotBlank() && login.length >= 3, onClick = {
                     scope.launch {
                         busy = true
-                        runCatching { Api.post<CheckinResponse>("/api/staff/rooms/${room.id}/checkin", jsonOf("guestName" to name.trim(), "guestLogin" to login)) }
+                        runCatching { Api.post<CheckinResponse>("/api/staff/rooms/${room.id}/checkin", jsonOf("guestName" to name.trim(), "guestLogin" to login, "guestPhone" to phone.trim())) }
                             .onSuccess { res -> checkinRoom = null; credentials = Credentials(res.guestId, res.code, room); load() }
                             .onFailure { error = it.message; busy = false }
                     }

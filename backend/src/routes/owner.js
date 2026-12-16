@@ -13,6 +13,8 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { ownerLoginLimiter } from '../middleware/auth.js';
 import { disconnectHotel } from '../lib/realtime.js';
 import { GRACE_DAYS, HOTEL_ACTIVE, HOTEL_TODAY, STAFF_BLOCKED, statusOf } from '../lib/subscription.js';
+import { backupStatus, CHAT_KEEP_HOURS } from '../jobs/retention.js';
+import { serviceAccountEmail } from '../lib/googleSheets.js';
 
 const router = Router();
 
@@ -103,7 +105,13 @@ const enforce = (hotel) => { if (!hotel.active) disconnectHotel(hotel.id, STAFF_
 // GET /api/owner/hotels
 router.get('/hotels', async (_req, res) => {
   const { rows } = await query(`${HOTEL_SELECT} ORDER BY h.name, h.id`);
-  res.json({ graceDays: GRACE_DAYS, hotels: rows.map(shape) });
+  const { rows: [{ pending }] } = await query('SELECT count(*)::int AS pending FROM stays WHERE backed_up_at IS NULL');
+  res.json({
+    graceDays: GRACE_DAYS,
+    hotels: rows.map(shape),
+    // Guest list copy in Google Sheets (jobs/retention.js).
+    backup: { ...backupStatus, pending, serviceAccount: serviceAccountEmail, chatKeepHours: CHAT_KEEP_HOURS },
+  });
 });
 
 // POST /api/owner/hotels  -> new hotel + its first admin login

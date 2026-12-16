@@ -37,9 +37,9 @@ export function emitToStay(stayId, event, data) {
 }
 
 // Kicks the guest's open connections (after checkout or a code change).
-export function endGuestSessions(stayId, reason) {
+export function endGuestSessions(stayId, reason, extra = {}) {
   if (!io) return;
-  io.to(stayChannel(stayId)).emit('session:ended', { reason });
+  io.to(stayChannel(stayId)).emit('session:ended', { reason, ...extra });
   io.in(stayChannel(stayId)).disconnectSockets(true);
 }
 

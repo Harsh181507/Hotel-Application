@@ -367,6 +367,31 @@ ALTER TABLE subscription_log DROP CONSTRAINT IF EXISTS subscription_log_kind_che
 ALTER TABLE subscription_log ADD CONSTRAINT subscription_log_kind_check
   CHECK (kind IN ('created', 'payment', 'date_change', 'suspended', 'resumed', 'plan_change'));
 
+-- ---------- Guest phone, Google Sheet backup, temporary chats ----------
+ALTER TABLE stays ADD COLUMN IF NOT EXISTS guest_phone TEXT NOT NULL DEFAULT '';
+-- When the guest's row was copied to Signmozo's Google Sheet (NULL = still to do).
+ALTER TABLE stays ADD COLUMN IF NOT EXISTS backed_up_at TIMESTAMPTZ;
+-- Chats are temporary: deleted CHAT_KEEP_HOURS after checkout.
+ALTER TABLE stays ADD COLUMN IF NOT EXISTS chat_deleted_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS stays_backup_pending ON stays (id) WHERE backed_up_at IS NULL;
+CREATE INDEX IF NOT EXISTS stays_chat_cleanup ON stays (checked_out_at) WHERE NOT active AND chat_deleted_at IS NULL;
+
+-- ---------- Guest feedback ----------
+-- A feedback form is created when a guest checks out. The link (token) works
+-- without a login for FEEDBACK_DAYS and takes one answer.
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS review_url TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS feedback (
+  id            SERIAL PRIMARY KEY,
+  hotel_id      INT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  stay_id       INT NOT NULL UNIQUE REFERENCES stays(id) ON DELETE CASCADE,
+  token         TEXT NOT NULL UNIQUE,
+  rating        INT CHECK (rating BETWEEN 1 AND 5),
+  comment       TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  submitted_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS feedback_hotel ON feedback (hotel_id, created_at DESC);
+
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the
 -- project's public ("anon") key. Row-level security with no policies blocks

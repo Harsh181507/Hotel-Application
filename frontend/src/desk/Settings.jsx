@@ -146,6 +146,16 @@ export default function Settings({ call }) {
       </section>
 
       <section className="settings-card">
+        <h2>Guest feedback</h2>
+        <Field
+          label="Review link (optional)"
+          hint="Guests who give 4 or 5 stars after checkout are invited to post a review here. In Google: search your hotel, open Reviews, Write a review, and copy the link. Low ratings stay private and alert the front desk."
+        >
+          <input className="input" type="url" placeholder="https://g.page/r/..." value={s.review_url || ''} onChange={(e) => set('review_url', e.target.value)} />
+        </Field>
+      </section>
+
+      <section className="settings-card">
         <h2>Housekeeping</h2>
         <label className="check">
           <input type="checkbox" checked={s.require_inspection} onChange={(e) => set('require_inspection', e.target.checked)} />

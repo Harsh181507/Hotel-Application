@@ -77,6 +77,34 @@ After the end date the hotel keeps working for `SUBSCRIPTION_GRACE_DAYS`
 deleted. A hotel with **No end date** (e.g. your own demo) never stops.
 Hotel admins cannot see or change any of this.
 
+## 3c. Guest backup to Google Sheets, temporary chats
+
+Every check-in (date, hotel, room, guest name, phone, guest ID) is copied to
+one Google Sheet in your Drive, for all your hotels. If Google is down, the
+server keeps trying every minute, so no guest is lost. Changing a guest's name
+or phone adds a new row. Guest chats are deleted 24 hours after checkout
+(`CHAT_KEEP_HOURS`); bills, tasks, orders and feedback are kept.
+
+Set it up once (about 10 minutes):
+
+1. Make a Google Sheet in your Drive, e.g. "Hotel Concierge guests". Add a tab
+   named **Guests**. Copy the sheet's id from its link:
+   `docs.google.com/spreadsheets/d/`**`<this part>`**`/edit`.
+2. Go to console.cloud.google.com, create a project, and switch on the
+   **Google Sheets API** (APIs & Services, Library).
+3. APIs & Services, Credentials, Create credentials, **Service account**. Open
+   it, Keys, Add key, JSON. A key file downloads. Keep it private.
+4. In the sheet, press **Share** and add the service account's e-mail
+   (`...@...iam.gserviceaccount.com`, it is in the key file) as **Editor**.
+5. On Render, Environment: set `GOOGLE_SHEET_ID` to the id from step 1 and
+   `GOOGLE_SERVICE_ACCOUNT_JSON` to the whole contents of the key file.
+   Save; Render restarts the app.
+
+The owner page shows whether the backup is on, when it last saved, and any
+error (for example "share the sheet with ..."). Guests' phone numbers are
+personal data: tell hotels to mention to guests that their name and number
+are kept by the hotel's service provider.
+
 ## 4. Updating later
 
 Change code on your PC, test with `npm run dev`, then:

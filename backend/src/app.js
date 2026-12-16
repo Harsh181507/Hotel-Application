@@ -13,6 +13,7 @@ import housekeepingRoutes from './routes/housekeeping.js';
 import diningRoutes from './routes/dining.js';
 import billingRoutes from './routes/billing.js';
 import ownerRoutes from './routes/owner.js';
+import { publicFeedback, staffFeedback } from './routes/feedback.js';
 import { tablesRouter, vehiclesRouter } from './routes/bookings.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
@@ -64,12 +65,14 @@ export function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/owner', ownerRoutes);
   app.use('/api/guest', guestRoutes);
+  app.use('/api/feedback', publicFeedback);
   // The more specific /api/staff/... routers go first.
   app.use('/api/staff/housekeeping', housekeepingRoutes);
   app.use('/api/staff/dining', diningRoutes);
   app.use('/api/staff/billing', billingRoutes);
   app.use('/api/staff/tables', tablesRouter);
   app.use('/api/staff/vehicles', vehiclesRouter);
+  app.use('/api/staff/feedback', staffFeedback);
   app.use('/api/staff', staffRoutes);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 

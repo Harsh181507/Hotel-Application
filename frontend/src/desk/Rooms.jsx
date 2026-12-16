@@ -17,6 +17,7 @@ export default function Rooms({ call, socket, isAdmin }) {
   const [qrRoom, setQrRoom] = useState(null);
   const [adding, setAdding] = useState(false);
   const [plan, setPlan] = useState(null);
+  const [feedback, setFeedback] = useState(null);
 
   const load = useCallback(() => {
     call('/api/staff/rooms').then(setRooms).catch(() => setRooms([]));
@@ -48,8 +49,9 @@ export default function Rooms({ call, socket, isAdmin }) {
     } catch { /* bill unavailable: still allow checkout */ }
     if (!window.confirm(`Check out ${room.stay.guestName} from room ${room.number}?${warning}`)) return;
     try {
-      await call(`/api/staff/stays/${room.stay.id}/checkout`, { method: 'POST' });
+      const res = await call(`/api/staff/stays/${room.stay.id}/checkout`, { method: 'POST' });
       toast(`Room ${room.number} checked out. The final bill stays in Bills for printing.`, 'success');
+      if (res.feedbackPath) setFeedback({ link: window.location.origin + res.feedbackPath, guestName: room.stay.guestName, number: room.number });
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -142,6 +144,7 @@ export default function Rooms({ call, socket, isAdmin }) {
         />
       )}
       {qrRoom && <QrModal room={qrRoom} onClose={() => setQrRoom(null)} />}
+      {feedback && <FeedbackModal info={feedback} onClose={() => setFeedback(null)} />}
       {adding && <AddRoomModal call={call} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </div>
   );
@@ -150,6 +153,7 @@ export default function Rooms({ call, socket, isAdmin }) {
 function CheckinModal({ room, call, onClose, onDone }) {
   const [guestName, setGuestName] = useState('');
   const [guestLogin, setGuestLogin] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   // "Om Sharma" in room 101 -> "Om101"
@@ -163,7 +167,7 @@ function CheckinModal({ room, call, onClose, onDone }) {
     setBusy(true);
     setError('');
     try {
-      onDone(await call(`/api/staff/rooms/${room.id}/checkin`, { method: 'POST', body: { guestName, guestLogin } }));
+      onDone(await call(`/api/staff/rooms/${room.id}/checkin`, { method: 'POST', body: { guestName, guestLogin, guestPhone } }));
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -186,6 +190,19 @@ function CheckinModal({ room, call, onClose, onDone }) {
               if (!guestLogin || guestLogin === suggest(guestName)) setGuestLogin(suggest(name));
               setGuestName(name);
             }}
+          />
+        </Field>
+        <Field label="Phone number (optional)" hint="Kept as a backup with the guest's name.">
+          <input
+            className="input"
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            value={guestPhone}
+            maxLength={20}
+            pattern="\+?[0-9][0-9 \-]{5,18}[0-9]"
+            placeholder="e.g. +91 98765 43210"
+            onChange={(e) => setGuestPhone(e.target.value.replace(/[^0-9+ -]/g, ''))}
           />
         </Field>
         <Field label="Guest ID (guest types this + code)" hint="At least 3 letters, digits or dashes">
@@ -286,6 +303,29 @@ function AddRoomModal({ call, onClose, onDone }) {
         {error && <p className="alert alert-error">{error}</p>}
         <button className="btn btn-primary btn-block">Add room</button>
       </form>
+    </Modal>
+  );
+}
+
+// Right after checkout: the guest scans this at the desk (or gets the link on
+// WhatsApp) and rates the stay. Their phone shows the same form if the app was open.
+function FeedbackModal({ info, onClose }) {
+  const [image, setImage] = useState('');
+  useEffect(() => {
+    QRCode.toDataURL(info.link, { width: 520, margin: 1, color: { dark: '#1f1a16', light: '#ffffff' } }).then(setImage).catch(() => {});
+  }, [info.link]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(info.link); toast('Link copied. Send it to the guest on WhatsApp or SMS.'); } catch { toast('Could not copy'); }
+  };
+  return (
+    <Modal title={`Ask ${info.guestName.split(' ')[0]} for feedback`} onClose={onClose}>
+      <p className="muted small">Ask the guest to scan this with their phone camera and rate the stay. It takes 30 seconds.</p>
+      <div className="qr-box">{image ? <img src={image} alt="Feedback QR code" /> : <span className="spinner" />}</div>
+      <div className="row">
+        <button className="btn btn-secondary" onClick={copy}><Copy size={16} /> Copy link</button>
+      </div>
+      <p className="muted small">The link works for 14 days. Answers appear in Feedback.</p>
+      <button className="btn btn-primary btn-block" onClick={onClose}>Done</button>
     </Modal>
   );
 }

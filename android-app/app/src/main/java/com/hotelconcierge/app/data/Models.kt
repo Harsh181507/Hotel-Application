@@ -125,7 +125,7 @@ data class UploadedImage(val id: Int, val url: String)
 // ---------- Rooms & check-in ----------
 
 @Serializable
-data class RoomStay(val id: Int, val guestName: String, val guestLogin: String, val checkedInAt: String? = null)
+data class RoomStay(val id: Int, val guestName: String, val guestLogin: String, val checkedInAt: String? = null, val guestPhone: String = "")
 
 @Serializable
 data class Room(
@@ -356,7 +356,8 @@ data class VehicleBooking(
 data class AutopilotHandled(val stayId: Int, val action: String)
 
 @Serializable
-data class SessionEnded(val reason: String = "")
+/** After checkout, [feedback] is the token of the stay's feedback form. */
+data class SessionEnded(val reason: String = "", val feedback: String? = null)
 
 @Serializable
 data class Typing(val stayId: Int? = null, val from: String = "")

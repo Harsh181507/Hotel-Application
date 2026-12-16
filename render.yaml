@@ -33,4 +33,10 @@ services:
         sync: false           # your own password for /owner (hotel subscriptions), 12+ characters
       - key: SUBSCRIPTION_GRACE_DAYS
         value: "3"            # a hotel keeps working this many days after its paid-until date
+      - key: CHAT_KEEP_HOURS
+        value: "24"           # guest chats are deleted this many hours after checkout
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false           # Google service account key (JSON) for the guest backup sheet; see DEPLOY.md 3c
+      - key: GOOGLE_SHEET_ID
+        sync: false           # id of the Google Sheet that receives guest names and phone numbers
 

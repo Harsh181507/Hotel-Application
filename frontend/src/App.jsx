@@ -8,6 +8,7 @@ import Toaster from './components/Toaster.jsx';
 const GuestApp = lazy(() => import('./guest/GuestApp.jsx'));
 const DeskApp = lazy(() => import('./desk/DeskApp.jsx'));
 const OwnerApp = lazy(() => import('./owner/OwnerApp.jsx'));
+const Feedback = lazy(() => import('./guest/Feedback.jsx'));
 
 // /guest/?room=<token>  -> guest app (opened from the room QR code)
 // /desk                 -> staff screens
@@ -20,6 +21,7 @@ export default function App() {
           <Route path="/guest/*" element={<GuestApp />} />
           <Route path="/desk/*" element={<DeskApp />} />
           <Route path="/owner/*" element={<OwnerApp />} />
+          <Route path="/feedback/:token" element={<Feedback />} />
           <Route path="*" element={<Landing />} />
         </Routes>
       </Suspense>

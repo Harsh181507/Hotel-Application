@@ -64,3 +64,7 @@
   .owner-top, .owner-main { padding-left: 16px; padding-right: 16px; }
   .owner-2col { grid-template-columns: 1fr; }
 }
+
+.owner-backup { margin: 0 0 18px; padding: 10px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.owner-backup-amber { background: #fbf1dc; border-color: #ecd29a; color: #7a5a14; }
+.owner-backup-red { background: #fbe4df; border-color: #e9b3a6; color: #8a2f1d; }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import {
   Inbox as InboxIcon, BedDouble, ClipboardList, BookOpen, LogOut, LogIn, ChefHat, Sparkles, UtensilsCrossed,
-  Users, Settings as SettingsIcon, BellRing, Receipt, Armchair, Car,
+  Users, Settings as SettingsIcon, BellRing, Receipt, Armchair, Car, Star,
 } from 'lucide-react';
 import { api, createClient } from '../lib/api.js';
 import { useSession } from '../lib/session.js';
@@ -14,6 +14,7 @@ import Inbox from './Inbox.jsx';
 import Rooms from './Rooms.jsx';
 import Tasks from './Tasks.jsx';
 import FaqEditor from './FaqEditor.jsx';
+import FeedbackPage from './FeedbackPage.jsx';
 import KitchenOrders from './KitchenOrders.jsx';
 import MenuEditor from './MenuEditor.jsx';
 import Housekeeping from './Housekeeping.jsx';
@@ -23,6 +24,7 @@ import Bills from './Bills.jsx';
 import TableBookings, { alertTableBooked } from './TableBookings.jsx';
 import Vehicles from './Vehicles.jsx';
 import RenewalBanner from './RenewalBanner.jsx';
+import { toast } from '../lib/toast.js';
 import { rupees } from '../lib/money.js';
 import { rangeLabel } from '../lib/booking.js';
 
@@ -90,6 +92,7 @@ const PAGES = {
   vehicles: { label: 'Vehicles', Icon: Car, roles: ['admin', 'reception'] },
   menu: { label: 'Menu', Icon: UtensilsCrossed, roles: ['admin', 'reception', 'kitchen'] },
   answers: { label: 'Answers', Icon: BookOpen, roles: ['admin', 'reception'] },
+  feedback: { label: 'Feedback', Icon: Star, roles: ['admin', 'reception'] },
   team: { label: 'Team', Icon: Users, roles: ['admin'] },
   settings: { label: 'Settings', Icon: SettingsIcon, roles: ['admin'] },
 };
@@ -210,6 +213,12 @@ function DeskShell({ session, logout }) {
       if (desk) staffAlert(`UPI payment · Room ${p.roomNumber}`, `${rupees(p.amountPaise)}, ref ${p.utr}. Please check and confirm in Bills.`);
     },
     'bill:updated': () => scheduleReload('payments'),
+    'feedback:new': (f) => {
+      if (!desk) return;
+      // Unhappy guests get an alert so the manager can call them back the same day.
+      if (f.happy) toast(`${'★'.repeat(f.rating)} from ${f.guestName} (Room ${f.roomNumber})`, 'success');
+      else staffAlert(`${f.rating}★ feedback · Room ${f.roomNumber}`, f.comment || `${f.guestName} was not happy with the stay`);
+    },
     'table:booked': (t) => { if (can('tables')) alertTableBooked(t); },
     'vehicle:booked': (v) => {
       if (desk) staffAlert(`Vehicle booked · Room ${v.roomNumber}`, `${v.vehicle.name || v.vehicle.type}, ${rangeLabel(v.startLocal, v.endLocal)}`);
@@ -288,6 +297,7 @@ function DeskShell({ session, logout }) {
           {can('vehicles') && <Route path="vehicles" element={<Vehicles call={call} socket={socket} />} />}
           {can('menu') && <Route path="menu" element={<MenuEditor call={call} role={role} />} />}
           {can('answers') && <Route path="answers" element={<FaqEditor call={call} />} />}
+          {can('feedback') && <Route path="feedback" element={<FeedbackPage call={call} socket={socket} />} />}
           {can('team') && <Route path="team" element={<Team call={call} staffId={staff.id} />} />}
           {can('settings') && <Route path="settings" element={<Settings call={call} />} />}
           <Route path="*" element={<Navigate to={`/desk/${home}`} replace />} />

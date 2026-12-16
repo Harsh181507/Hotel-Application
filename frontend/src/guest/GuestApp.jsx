@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, CalendarPlus, MessagesSquare, LogOut, QrCode, Receipt, UtensilsCrossed } from 'lucide-react';
 import { createClient } from '../lib/api.js';
 import { useSession } from '../lib/session.js';
@@ -37,6 +37,7 @@ export default function GuestApp() {
 }
 
 function GuestHome({ session, room, logout }) {
+  const navigate = useNavigate();
   const [tab, setTab] = useState('answers');
   const [unread, setUnread] = useState(0);
   const expire = useCallback((msg) => logout(msg || 'Your session has ended. Please log in again.'), [logout]);
@@ -47,9 +48,13 @@ function GuestHome({ session, room, logout }) {
   useEffect(() => { call('/api/guest/info').then(setInfo).catch(() => {}); }, [call]);
 
   useSocketEvents(socket, {
-    'session:ended': ({ reason }) => logout(ENDED[reason] || 'Your session has ended.'),
+    'session:ended': ({ reason, feedback }) => {
+      logout(ENDED[reason] || 'Your session has ended.');
+      // Checked out: ask how the stay was.
+      if (feedback) navigate(`/feedback/${feedback}`, { replace: true });
+    },
     'message:new': (m) => { if (m.sender !== 'guest' && tab !== 'chat') setUnread((n) => n + 1); },
-  }, [tab, logout]);
+  }, [tab, logout, navigate]);
 
   const openTab = (t) => {
     setTab(t);

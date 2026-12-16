@@ -18,6 +18,7 @@ import { invalidateFaqCache } from '../lib/autopilot.js';
 import { subscriptionOf } from '../lib/subscription.js';
 import { stayBill } from '../lib/orders.js';
 import { completeRoomCleaning, floorOf, markRoomDirty, reassignRoomsOf } from '../lib/housekeeping.js';
+import { createFeedbackForm } from './feedback.js';
 
 const router = Router();
 router.use(requireStaff, userLimiter);
@@ -26,6 +27,8 @@ const desk = requireRoles('admin', 'reception');
 const id = z.coerce.number().int().positive();
 const guestLogin = z.string().trim().regex(/^[A-Za-z0-9-]{3,32}$/, 'use 3-32 letters, digits or dashes');
 const guestName = z.string().trim().min(1).max(100);
+// Optional. Kept for Signmozo's backup in Google Sheets (see jobs/retention.js).
+const guestPhone = z.string().trim().max(20).regex(/^$|^\+?[0-9][0-9 -]{5,18}[0-9]$/, 'enter a phone number like +91 98765 43210');
 // Staff log in with an email OR a simple username (many housekeepers have no email).
 const loginId = z.string().trim().toLowerCase().regex(/^[a-z0-9._@+-]{3,100}$/, 'use 3-100 letters, digits, dots or @');
 const floorsList = z.string().trim().max(100).regex(/^[0-9A-Za-z,\s]*$/, 'floors like "1,2"').default('');
@@ -49,7 +52,7 @@ async function getStay(req, { activeOnly = true } = {}) {
 
 const publicStay = (s) => ({
   id: s.id, roomId: s.room_id, roomNumber: s.room_number, guestName: s.guest_name,
-  guestLogin: s.guest_login, active: s.active, checkedInAt: s.checked_in_at, checkedOutAt: s.checked_out_at,
+  guestPhone: s.guest_phone ?? '', guestLogin: s.guest_login, active: s.active, checkedInAt: s.checked_in_at, checkedOutAt: s.checked_out_at,
 });
 
 // ---------- Me ----------
@@ -75,7 +78,7 @@ router.post('/me/password', async (req, res) => {
 // GET /api/staff/rooms  -> every room, its QR link, cleaning status and current guest
 router.get('/rooms', desk, async (req, res) => {
   const { rows } = await query(
-    `SELECT r.id, r.number, r.qr_token, r.hk_status, r.dnd, s.id AS stay_id, s.guest_name, s.guest_login, s.checked_in_at
+    `SELECT r.id, r.number, r.qr_token, r.hk_status, r.dnd, s.id AS stay_id, s.guest_name, s.guest_phone, s.guest_login, s.checked_in_at
        FROM rooms r LEFT JOIN stays s ON s.room_id = r.id AND s.active
       WHERE r.hotel_id = $1
       ORDER BY length(r.number), r.number`,
@@ -87,7 +90,7 @@ router.get('/rooms', desk, async (req, res) => {
     link: roomLink(r.qr_token),
     hkStatus: r.hk_status,
     dnd: r.dnd,
-    stay: r.stay_id ? { id: r.stay_id, guestName: r.guest_name, guestLogin: r.guest_login, checkedInAt: r.checked_in_at } : null,
+    stay: r.stay_id ? { id: r.stay_id, guestName: r.guest_name, guestPhone: r.guest_phone, guestLogin: r.guest_login, checkedInAt: r.checked_in_at } : null,
   })));
 });
 
@@ -123,10 +126,10 @@ router.delete('/rooms/:id', requireAdmin, async (req, res) => {
   res.status(204).end();
 });
 
-// POST /api/staff/rooms/:id/checkin  { guestName, guestLogin }
+// POST /api/staff/rooms/:id/checkin  { guestName, guestLogin, guestPhone? }
 // Returns the 6-digit code ONCE. Only its hash is stored.
 router.post('/rooms/:id/checkin', desk, async (req, res) => {
-  const body = z.object({ guestName, guestLogin }).parse(req.body);
+  const body = z.object({ guestName, guestLogin, guestPhone: guestPhone.default('') }).parse(req.body);
   const roomId = id.parse(req.params.id);
   const { rows: [room] } = await query('SELECT id, number, qr_token FROM rooms WHERE id = $1 AND hotel_id = $2', [roomId, req.user.hotelId]);
   if (!room) throw notFound('Room not found');
@@ -135,9 +138,9 @@ router.post('/rooms/:id/checkin', desk, async (req, res) => {
   let stay;
   try {
     ({ rows: [stay] } = await query(
-      `INSERT INTO stays (hotel_id, room_id, guest_name, guest_login, code_hash)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [req.user.hotelId, room.id, body.guestName, body.guestLogin, await bcrypt.hash(code, 10)],
+      `INSERT INTO stays (hotel_id, room_id, guest_name, guest_login, code_hash, guest_phone)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [req.user.hotelId, room.id, body.guestName, body.guestLogin, await bcrypt.hash(code, 10), body.guestPhone],
     ));
   } catch (err) {
     if (err.code === '23505') throw new HttpError(409, `Room ${room.number} already has a guest checked in`);
@@ -150,13 +153,19 @@ router.post('/rooms/:id/checkin', desk, async (req, res) => {
   res.status(201).json({ stay: publicStay(stay), guestId: stay.guest_login, code, link: roomLink(room.qr_token) });
 });
 
-// PATCH /api/staff/stays/:id  { guestName?, guestLogin? }
+// PATCH /api/staff/stays/:id  { guestName?, guestLogin?, guestPhone? }
 router.patch('/stays/:id', desk, async (req, res) => {
-  const body = z.object({ guestName: guestName.optional(), guestLogin: guestLogin.optional() }).parse(req.body);
+  const body = z.object({ guestName: guestName.optional(), guestLogin: guestLogin.optional(), guestPhone: guestPhone.optional() }).parse(req.body);
   const stay = await getStay(req);
+  const name = body.guestName ?? stay.guest_name;
+  const phone = body.guestPhone ?? stay.guest_phone;
+  // A changed name or phone is backed up again (a new row in the Google Sheet).
+  const changed = name !== stay.guest_name || phone !== stay.guest_phone;
   const { rows: [updated] } = await query(
-    `UPDATE stays SET guest_name = $2, guest_login = $3 WHERE id = $1 RETURNING *`,
-    [stay.id, body.guestName ?? stay.guest_name, body.guestLogin ?? stay.guest_login],
+    `UPDATE stays SET guest_name = $2, guest_login = $3, guest_phone = $4,
+            backed_up_at = CASE WHEN $5 THEN NULL ELSE backed_up_at END
+      WHERE id = $1 RETURNING *`,
+    [stay.id, name, body.guestLogin ?? stay.guest_login, phone, changed],
   );
   updated.room_number = stay.room_number;
   emitToStaff(req.user.hotelId, 'stay:updated', publicStay(updated));
@@ -191,11 +200,13 @@ router.post('/stays/:id/checkout', desk, async (req, res) => {
     [stay.id],
   );
   updated.room_number = stay.room_number;
-  endGuestSessions(stay.id, 'checked_out');
+  // The guest's open app switches to the feedback form instead of just logging out.
+  const feedbackToken = await createFeedbackForm({ query }, req.user.hotelId, stay.id);
+  endGuestSessions(stay.id, 'checked_out', { feedback: feedbackToken });
   await query('UPDATE rooms SET dnd = false WHERE id = $1', [stay.room_id]);
   await markRoomDirty(req.user.hotelId, stay.room_id, { priority: true, note: 'Check-out cleaning' });
   emitToStaff(req.user.hotelId, 'stay:updated', publicStay(updated));
-  res.json(publicStay(updated));
+  res.json({ ...publicStay(updated), feedbackPath: `/feedback/${feedbackToken}` });
 });
 
 // ---------- Chat (front desk) ----------
@@ -324,7 +335,7 @@ router.delete('/faqs/:id', desk, async (req, res) => {
 
 const SETTINGS_COLUMNS = `name, autopilot_mode, night_start, night_end, timezone, escalate_after_minutes, require_inspection,
   payment_qr_image_id, upi_id, payee_name, gstin, tax_food_pct::float AS tax_food_pct, tax_vehicle_pct::float AS tax_vehicle_pct,
-  tax_other_pct::float AS tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes`;
+  tax_other_pct::float AS tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes, review_url`;
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use HH:MM, e.g. 22:00');
 
 // GET /api/staff/hotel  -> the hotel's name for the staff screens (set on the owner page).
@@ -375,6 +386,8 @@ const settingsSchema = z.object({
   restaurant_open: hhmm,
   restaurant_close: hhmm,
   table_booking_minutes: z.number().int().min(30).max(300),
+  // Where happy guests are sent to post a review (e.g. the hotel's Google review link).
+  review_url: z.string().trim().max(500).regex(/^$|^https:\/\/\S+$/, 'paste the full link, starting with https://'),
 }).partial();
 
 router.put('/settings', requireAdmin, async (req, res) => {

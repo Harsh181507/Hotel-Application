@@ -1,5 +1,8 @@
 package com.hotelconcierge.app.ui.guest
 
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +63,7 @@ fun guestLogout(message: String? = null) {
 fun GuestHome(session: Session.Guest) {
     var tab by rememberSaveable { mutableStateOf("answers") }
     var unread by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
     val currentTab by rememberUpdatedState(tab)
     // Taxes, how to pay, restaurant hours and the hotel's date/time (for bookings).
     var info by remember { mutableStateOf<GuestInfo?>(null) }
@@ -69,7 +73,19 @@ fun GuestHome(session: Session.Guest) {
         Live.connect(session)
         Live.events.collect { e ->
             when (e.name) {
-                "session:ended" -> guestLogout(ENDED[e.decode<SessionEnded>()?.reason] ?: "Your session has ended.")
+                "session:ended" -> {
+                    val ended = e.decode<SessionEnded>()
+                    // Checked out: open the feedback form (a web page on the hotel's server).
+                    ended?.feedback?.let { token ->
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("${session.server.trimEnd('/')}/feedback/$token"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    }
+                    guestLogout(ENDED[ended?.reason] ?: "Your session has ended.")
+                }
                 "auth_failed" -> guestLogout(
                     e.data?.optString("message").orEmpty().takeIf { Regex("paused|unavailable", RegexOption.IGNORE_CASE).containsMatchIn(it) }
                         ?: "Your session has ended. Please scan and log in again.",

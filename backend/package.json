@@ -17,7 +17,9 @@
     "test:features": "node --env-file-if-exists=.env scripts/features-test.js",
     "test:bookings": "node --env-file-if-exists=.env scripts/bookings-test.js",
     "test:matcher": "node scripts/matcher-test.js",
-    "test:subscriptions": "node --env-file-if-exists=.env scripts/subscription-test.js"
+    "test:subscriptions": "node --env-file-if-exists=.env scripts/subscription-test.js",
+    "test:feedback": "node --env-file-if-exists=.env scripts/feedback-test.js",
+    "test:retention": "node --env-file-if-exists=.env scripts/retention-test.js"
   },
   "dependencies": {
     "@socket.io/redis-adapter": "^8.3.0",

@@ -6,6 +6,7 @@ import { createApp } from './app.js';
 import { attachSocket } from './socket/index.js';
 import { startEscalationJob } from './jobs/escalation.js';
 import { startSubscriptionJob } from './jobs/subscriptions.js';
+import { startRetentionJob } from './jobs/retention.js';
 
 const server = http.createServer(createApp());
 const io = await attachSocket(server);
@@ -15,6 +16,7 @@ server.listen(config.port, () => {
 });
 startEscalationJob();
 startSubscriptionJob();
+startRetentionJob();
 
 // Finish in-flight work cleanly when the host restarts/stops the server.
 function shutdown(signal) {
