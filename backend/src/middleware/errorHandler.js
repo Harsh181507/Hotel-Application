@@ -16,6 +16,9 @@ export function errorHandler(err, req, res, _next) {
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Invalid JSON body' });
   }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'That is too long. Please make it shorter and try again.' });
+  }
   console.error(`[${req.method} ${req.originalUrl}]`, err);
   res.status(500).json({ error: 'Something went wrong' });
 }

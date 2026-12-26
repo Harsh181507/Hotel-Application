@@ -280,6 +280,19 @@ try {
 
   // ---------- Settle and check out ----------
   section('Check-out');
+  // ---------- Mistakes and double taps ----------
+  const billing = `/api/staff/billing/stays/${created.stayId}`;
+  const before = await ok('GET', billing, { token: admin });
+  await fails(400, 'POST', `${billing}/charges`, { token: admin, body: { kind: 'discount', description: 'Typing mistake', amountPaise: before.totalPaise + 1 } }, /more than the bill/);
+  for (let i = 0; i < 5; i++) {
+    const added = (await ok('POST', `${billing}/charges`, { token: admin, body: { kind: 'extra', description: `Minibar ${i}`, amountPaise: 5_000 } })).items.find((x) => x.description === `Minibar ${i}`);
+    const taps = await Promise.all(Array.from({ length: 6 }, () => call('POST', `${billing}/payments`, { token: admin, body: { method: 'cash', chargeIds: [added.id] } })));
+    assert.deepEqual(taps.map((r) => r.status).sort(), [201, 409, 409, 409, 409, 409]);
+  }
+  assert.equal((await ok('GET', billing, { token: admin })).balancePaise, before.balancePaise);
+  assert.equal((await call('POST', '/api/guest/messages', { token: guest, body: { body: 'x'.repeat(100_000) } })).status, 413);
+  step('a discount above the bill is refused, six payments for one item count once, a huge message gets a clear answer');
+
   bill = await ok('POST', `/api/staff/billing/stays/${created.stayId}/payments`, { token: admin, body: { method: 'card' } });
   assert.equal(bill.balancePaise, 0);
   assert.ok(bill.items.filter((i) => i.kind !== 'discount').every((i) => i.status === 'paid'));

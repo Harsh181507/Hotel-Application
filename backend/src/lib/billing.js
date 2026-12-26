@@ -198,9 +198,13 @@ export function billChanged(hotelId, stayId) {
 
 /** Front desk adds a restaurant bill, an extra (laundry, minibar...) or a discount. */
 export async function addStaffCharge({ hotelId, stayId, staffId, kind, description, amountPaise }) {
-  await loadBill({ query }, hotelId, stayId); // 404 if the stay isn't in this hotel
-  const signed = kind === 'discount' ? -Math.abs(amountPaise) : Math.abs(amountPaise);
-  const charge = await addCharge({ hotelId, stayId, kind, description, amountPaise: signed, staffId });
+  const charge = await transaction(async (db) => {
+    // Locked, so two discounts at once can't take the bill below zero.
+    await db.query('SELECT 1 FROM stays WHERE id = $1 AND hotel_id = $2 FOR NO KEY UPDATE', [stayId, hotelId]);
+    const bill = await loadBill(db, hotelId, stayId); // 404 if the stay isn't in this hotel
+    if (kind === 'discount' && amountPaise > bill.totalPaise) throw new HttpError(400, 'The discount is more than the bill.');
+    return addCharge({ db, hotelId, stayId, kind, description, amountPaise: kind === 'discount' ? -amountPaise : amountPaise, staffId });
+  });
   billChanged(hotelId, stayId);
   return charge;
 }
@@ -224,6 +228,8 @@ export async function voidStaffCharge(hotelId, chargeId) {
 // Picks the charges a new payment covers: the ones asked for (each must still be
 // unpaid), or every unpaid one. Runs inside a transaction with the charges locked.
 async function chargesToPay(db, stayId, chargeIds) {
+  // Lock first, then read: the second of two payments must see the first one's.
+  await db.query('SELECT 1 FROM stays WHERE id = $1 FOR NO KEY UPDATE', [stayId]);
   const { rows } = await db.query(
     `SELECT c.id, c.amount_paise + c.tax_paise AS total,
             EXISTS (SELECT 1 FROM payment_charges pc JOIN payments p ON p.id = pc.payment_id
