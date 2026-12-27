@@ -464,6 +464,9 @@ ALTER TABLE hotels ADD COLUMN IF NOT EXISTS history_sheet_id TEXT NOT NULL DEFAU
 CREATE UNIQUE INDEX IF NOT EXISTS hotels_history_sheet ON hotels (history_sheet_id) WHERE history_sheet_id <> '';
 ALTER TABLE stays ADD COLUMN IF NOT EXISTS sheet_saved JSONB;
 
+-- The Google Drive folder with the menu photos (only remembered, so it needn't be pasted again)
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS menu_drive_folder TEXT NOT NULL DEFAULT '';
+
 -- Stays from before the history existed get their lines from what was stored (a stay with any line is left alone).
 INSERT INTO activity_log (hotel_id, stay_id, action, detail, staff_id, by_guest, created_at)
 SELECT s.hotel_id, s.id, x.action, left(x.detail, 500), x.staff_id, x.by_guest, x.at

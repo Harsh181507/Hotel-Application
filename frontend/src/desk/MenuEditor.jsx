@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, Pencil, Trash2, ImagePlus, Flame, Sparkles } from 'lucide-react';
+import { Plus, Pencil, Trash2, ImagePlus, ImageDown, Flame, Sparkles } from 'lucide-react';
 import { imageUrl } from '../lib/api.js';
 import { rupees } from '../lib/money.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
 import Field from '../components/Field.jsx';
+import DrivePhotos from './DrivePhotos.jsx';
 import { VegMark } from '../guest/GuestMenu.jsx';
 
 // Shrinks a photo in the browser before upload. Menu photos show at about
@@ -33,6 +34,7 @@ export default function MenuEditor({ call, role }) {
   const canEdit = role === 'admin' || role === 'reception';
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [drive, setDrive] = useState(false);
 
   const load = useCallback(() => call('/api/staff/dining/items').then(setItems).catch(() => setItems([])), [call]);
   useEffect(() => { load(); }, [load]);
@@ -72,7 +74,12 @@ export default function MenuEditor({ call, role }) {
           <h1 className="page-title">Menu</h1>
           <p className="muted">{canEdit ? 'What guests can order to their room.' : 'Switch items off when they run out.'}</p>
         </div>
-        {canEdit && <button className="btn btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add item</button>}
+        {canEdit && (
+          <div className="page-actions">
+            {items?.length > 0 && <button className="btn btn-secondary" onClick={() => setDrive(true)}><ImageDown size={16} /> Get photos from Drive</button>}
+            <button className="btn btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add item</button>
+          </div>
+        )}
       </div>
 
       {items === null && <div className="chat-empty"><span className="spinner" /></div>}
@@ -109,6 +116,7 @@ export default function MenuEditor({ call, role }) {
         </section>
       ))}
 
+      {drive && <DrivePhotos items={items} call={call} onClose={() => setDrive(false)} onSaved={load} />}
       {editing && (
         <ItemForm item={editing} categories={categories} call={call} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
       )}

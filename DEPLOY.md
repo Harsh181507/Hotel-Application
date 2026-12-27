@@ -117,6 +117,13 @@ above; `GOOGLE_SHEET_ID` is not needed for it. In the sheet: Share, keep it
 "Restricted", add the e-mail shown in Settings as Editor, then paste the link.
 A sheet that anyone with the link can open is refused.
 
+## 3e. Menu photos from Google Drive
+
+Menu page, **Get photos from Drive**. Name each photo like its dish
+(`Paneer Tikka.jpg`), share the folder as "Anyone with the link", paste its
+link, check the matches, press Save. The app keeps its own small copy, so Drive
+is not needed afterwards. No Google key is needed for this.
+
 ## 4. Updating later
 
 Change code on your PC, test with `npm run dev`, then:

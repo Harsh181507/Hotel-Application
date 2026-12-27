@@ -1,13 +1,16 @@
 // In-room dining for staff: /api/staff/dining/...
 //   items  - the menu (front desk edits it; the kitchen can mark items sold out)
 //   images - menu photos (stored in the database; no paid storage)
+//   drive  - menu photos from a shared Google Drive folder
 //   orders - the kitchen screen
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { query } from '../db/pool.js';
+import { query, transaction } from '../db/pool.js';
 import { requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { recordWork } from '../lib/history.js';
+import { record, recordWork } from '../lib/history.js';
+import { dishFinder, fetchPhoto, folderId, listPhotos } from '../lib/drivePhotos.js';
 import { rupees } from '../lib/billing.js';
 import { listOrders, ORDER_STATUSES, setOrderStatus } from '../lib/orders.js';
 
@@ -143,6 +146,58 @@ router.post('/images', desk, async (req, res) => {
     'INSERT INTO images (hotel_id, mime, data) VALUES ($1, $2, $3) RETURNING id', [req.user.hotelId, match[1], data],
   );
   res.status(201).json({ id: img.id, url: `/api/images/${img.id}` });
+});
+
+// ---------- Photos from Google Drive ----------
+
+const driveLimiter = rateLimit({
+  windowMs: 10 * 60_000, limit: 30, keyGenerator: (req) => `drive:${req.user.hotelId}`, standardHeaders: 'draft-8', legacyHeaders: false,
+  message: { error: 'Too many tries. Please wait a few minutes.' },
+});
+const photoId = z.string().regex(/^[\w-]{15,100}$/, 'not a photo');
+
+// GET /api/staff/dining/drive  -> the folder used last time
+router.get('/drive', desk, async (req, res) => {
+  const { rows: [h] } = await query('SELECT menu_drive_folder FROM hotels WHERE id = $1', [req.user.hotelId]);
+  res.json({ link: h.menu_drive_folder ? `https://drive.google.com/drive/folders/${h.menu_drive_folder}` : '' });
+});
+
+// POST /api/staff/dining/drive  { link }  -> its photos, each with the dish that has the same name
+router.post('/drive', desk, driveLimiter, async (req, res) => {
+  const { link } = z.object({ link: z.string().trim().max(300) }).parse(req.body);
+  const folder = folderId(link);
+  const photos = await listPhotos(folder);
+  await query('UPDATE hotels SET menu_drive_folder = $2 WHERE id = $1', [req.user.hotelId, folder]);
+  const { rows } = await query('SELECT id, name FROM menu_items WHERE hotel_id = $1 ORDER BY sort_order, id', [req.user.hotelId]);
+  const dishFor = dishFinder(rows);
+  res.json(photos.map((p) => ({ ...p, itemId: dishFor(p.name) })));
+});
+
+// GET /api/staff/dining/drive/:photo  -> { dataUrl }, to look at before saving
+router.get('/drive/:photo', desk, async (req, res) => {
+  const { mime, data } = await fetchPhoto(photoId.parse(req.params.photo));
+  res.set('Cache-Control', 'private, max-age=600').json({ dataUrl: `data:${mime};base64,${data.toString('base64')}` });
+});
+
+// POST /api/staff/dining/items/:id/drive  { photo }  -> gives the dish this photo
+router.post('/items/:id/drive', desk, async (req, res) => {
+  const itemId = id.parse(req.params.id);
+  const { hotelId } = req.user;
+  const { mime, data } = await fetchPhoto(z.object({ photo: photoId }).parse(req.body).photo);
+  res.json(await transaction(async (db) => {
+    const { rows: [old] } = await db.query('SELECT name, image_id FROM menu_items WHERE id = $1 AND hotel_id = $2 FOR UPDATE', [itemId, hotelId]);
+    if (!old) throw notFound('Menu item not found');
+    const { rows: [img] } = await db.query('INSERT INTO images (hotel_id, mime, data) VALUES ($1, $2, $3) RETURNING id', [hotelId, mime, data]);
+    const { rows: [item] } = await db.query(`UPDATE menu_items SET image_id = $2 WHERE id = $1 RETURNING ${ITEM_COLUMNS}`, [itemId, img.id]);
+    // The replaced photo goes, unless something else still shows it.
+    await db.query(
+      `DELETE FROM images WHERE id = $1 AND hotel_id = $2
+         AND NOT EXISTS (SELECT 1 FROM menu_items WHERE image_id = $1) AND NOT EXISTS (SELECT 1 FROM hotels WHERE payment_qr_image_id = $1)`,
+      [old.image_id, hotelId],
+    );
+    await record({ db, hotelId, staffId: req.user.id, area: 'menu', action: 'Dish photo changed', detail: `${old.name}, from Google Drive` });
+    return item;
+  }));
 });
 
 // ---------- Orders (kitchen screen) ----------

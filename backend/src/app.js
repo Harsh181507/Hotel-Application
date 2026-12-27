@@ -55,7 +55,7 @@ export function createApp() {
   // Menu photos are public (they're shown on the guest menu) and never change.
   app.get('/api/images/:id', async (req, res) => {
     const imageId = Number(req.params.id);
-    const { rows: [img] } = Number.isInteger(imageId) && imageId > 0
+    const { rows: [img] } = Number.isInteger(imageId) && imageId > 0 && imageId < 2 ** 31
       ? await query('SELECT mime, data FROM images WHERE id = $1', [imageId])
       : { rows: [] };
     if (!img) return res.status(404).json({ error: 'Not found' });

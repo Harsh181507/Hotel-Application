@@ -13,6 +13,10 @@ export function errorHandler(err, req, res, _next) {
   if (err.code === '23505') {
     return res.status(409).json({ error: 'That already exists' });
   }
+  // A number too big for the database, such as /rooms/99999999999: there is no such thing.
+  if (err.code === '22003') {
+    return res.status(404).json({ error: 'Not found' });
+  }
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Invalid JSON body' });
   }
