@@ -41,7 +41,7 @@ router.post('/stays/:id/charges', async (req, res) => {
 
 // DELETE /api/staff/billing/charges/:id  -> remove a restaurant bill / extra / discount added by mistake
 router.delete('/charges/:id', async (req, res) => {
-  await voidStaffCharge(req.user.hotelId, id.parse(req.params.id));
+  await voidStaffCharge(req.user.hotelId, id.parse(req.params.id), req.user.id);
   res.status(204).end();
 });
 

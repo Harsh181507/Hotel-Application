@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
+import { recordWork } from '../lib/history.js';
+import { rupees } from '../lib/billing.js';
 import { listOrders, ORDER_STATUSES, setOrderStatus } from '../lib/orders.js';
 
 const router = Router();
@@ -48,12 +50,15 @@ router.post('/items', desk, async (req, res) => {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${ITEM_COLUMNS}`,
     [req.user.hotelId, i.category, i.name, i.description, i.price_paise, i.image_id, i.veg, i.popular, i.available, i.sort_order],
   );
+  await recordWork(req, 'menu', 'Dish added', `${item.name}, ${rupees(item.price_paise)}`);
   res.status(201).json(item);
 });
 
 router.put('/items/:id', desk, async (req, res) => {
   const i = itemSchema.parse(req.body);
   await checkImage(req.user.hotelId, i.image_id);
+  const { rows: [old] } = await query('SELECT name, price_paise, available FROM menu_items WHERE id = $1 AND hotel_id = $2', [id.parse(req.params.id), req.user.hotelId]);
+  if (!old) throw notFound('Menu item not found');
   const { rows: [item] } = await query(
     `UPDATE menu_items SET category=$3, name=$4, description=$5, price_paise=$6, image_id=$7, veg=$8, popular=$9,
        available=$10, sort_order=$11 WHERE id = $1 AND hotel_id = $2 RETURNING ${ITEM_COLUMNS}`,
@@ -61,6 +66,12 @@ router.put('/items/:id', desk, async (req, res) => {
       i.popular, i.available, i.sort_order],
   );
   if (!item) throw notFound('Menu item not found');
+  const changes = [
+    old.name !== item.name && `was ${old.name}`,
+    old.price_paise !== item.price_paise && `price ${rupees(old.price_paise)} to ${rupees(item.price_paise)}`,
+    old.available !== item.available && (item.available ? 'back on the menu' : 'sold out'),
+  ].filter(Boolean);
+  await recordWork(req, 'menu', 'Dish changed', [item.name, ...changes].join(', '));
   res.json(item);
 });
 
@@ -94,6 +105,7 @@ router.post('/items/sample', desk, async (req, res) => {
       [req.user.hotelId, category, name, description, rupees * 100, veg, popular, i],
     );
   }
+  await recordWork(req, 'menu', 'Sample menu added', `${SAMPLE_MENU.length} dishes`);
   const { rows } = await query(`SELECT ${ITEM_COLUMNS} FROM menu_items WHERE hotel_id = $1 ORDER BY sort_order`, [req.user.hotelId]);
   res.status(201).json(rows);
 });
@@ -106,12 +118,14 @@ router.patch('/items/:id', async (req, res) => {
     [id.parse(req.params.id), req.user.hotelId, available],
   );
   if (!item) throw notFound('Menu item not found');
+  await recordWork(req, 'menu', available ? 'Back on the menu' : 'Sold out', item.name);
   res.json(item);
 });
 
 router.delete('/items/:id', desk, async (req, res) => {
-  const { rowCount } = await query('DELETE FROM menu_items WHERE id = $1 AND hotel_id = $2', [id.parse(req.params.id), req.user.hotelId]);
-  if (!rowCount) throw notFound('Menu item not found');
+  const { rows: [gone] } = await query('DELETE FROM menu_items WHERE id = $1 AND hotel_id = $2 RETURNING name', [id.parse(req.params.id), req.user.hotelId]);
+  if (!gone) throw notFound('Menu item not found');
+  await recordWork(req, 'menu', 'Dish deleted', gone.name);
   res.status(204).end();
 });
 
@@ -142,7 +156,7 @@ router.get('/orders', async (req, res) => {
 // PATCH /api/staff/dining/orders/:id  { status }
 router.patch('/orders/:id', async (req, res) => {
   const { status } = z.object({ status: z.enum(ORDER_STATUSES) }).parse(req.body);
-  res.json(await setOrderStatus(req.user.hotelId, id.parse(req.params.id), status));
+  res.json(await setOrderStatus(req.user.hotelId, id.parse(req.params.id), status, { staffId: req.user.id }));
 });
 
 export default router;

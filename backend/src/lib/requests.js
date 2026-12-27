@@ -8,6 +8,7 @@ import { DEPARTMENT_FOR_TYPE } from './departments.js';
 import { REQUEST_LABELS, STATUS_LABELS } from './requestTypes.js';
 import { markRoomDirty } from './housekeeping.js';
 import { HttpError } from './errors.js';
+import { record } from './history.js';
 
 export const REQUEST_COLUMNS = `q.id, q.stay_id, q.type, q.department, q.details, q.status, q.assigned_to,
   q.accepted_at, q.escalated_at, q.alert_level, q.created_at, q.updated_at`;
@@ -50,6 +51,7 @@ export async function createRequest({ hotelId, stayId, type, details = '', guest
       const body = details ? `${REQUEST_LABELS[type]} request: ${details}` : `${REQUEST_LABELS[type]} request`;
       message = await saveMessage({ db, stayId, sender: 'guest', body, requestId: request.id });
     }
+    await record({ db, hotelId, stayId, byGuest: true, action: `${REQUEST_LABELS[type]} request`, detail: details });
     return { requestId: request.id, message };
   });
 
@@ -64,6 +66,8 @@ export async function createRequest({ hotelId, stayId, type, details = '', guest
   }
   return request;
 }
+
+const DONE_WORD = { open: 'opened again', in_progress: 'accepted', done: 'done', cancelled: 'cancelled' };
 
 /**
  * Changes a request's status, tells the guest in their chat, and pushes the
@@ -82,6 +86,7 @@ export async function setRequestStatus(hotelId, requestId, status, { staffId = n
   const request = await getRequest(hotelId, requestId);
   if (!request) throw new HttpError(404, 'Request not found');
   if (!updated) return request; // already in that status
+  await record({ hotelId, stayId: request.stay_id, staffId, action: `${REQUEST_LABELS[request.type]} request ${DONE_WORD[status]}`, detail: request.details });
 
   const message = await saveMessage({
     stayId: request.stay_id,
@@ -96,12 +101,12 @@ export async function setRequestStatus(hotelId, requestId, status, { staffId = n
 }
 
 // When housekeeping marks a room clean, the guest's open cleaning requests are done too.
-export async function completeCleaningRequests(hotelId, roomId) {
+export async function completeCleaningRequests(hotelId, roomId, staffId = null) {
   const { rows } = await query(
     `SELECT q.id FROM requests q JOIN stays s ON s.id = q.stay_id
       WHERE q.hotel_id = $1 AND s.room_id = $2 AND s.active AND q.type = 'housekeeping'
         AND q.status IN ('open', 'in_progress')`,
     [hotelId, roomId],
   );
-  for (const { id } of rows) await setRequestStatus(hotelId, id, 'done');
+  for (const { id } of rows) await setRequestStatus(hotelId, id, 'done', { staffId });
 }

@@ -11,6 +11,8 @@ import { query, transaction } from '../db/pool.js';
 import { broadcastMessage, saveMessage } from './chat.js';
 import { emitToConversation, emitToStaff } from './realtime.js';
 import { HttpError, notFound } from './errors.js';
+import { record } from './history.js';
+import { BILL_TOTALS } from './billing-sql.js';
 
 export const STAFF_CHARGE_KINDS = ['restaurant', 'extra', 'discount'];
 export const PAYMENT_METHODS = ['upi', 'cash', 'card', 'other'];
@@ -147,17 +149,9 @@ export const getBill = (hotelId, stayId) => loadBill({ query }, hotelId, stayId)
 export async function listBills(hotelId) {
   const { rows } = await query(
     `SELECT s.id, s.guest_name, s.active, s.checked_in_at, s.checked_out_at, r.number AS room_number,
-            COALESCE(ch.total, 0)::int AS total, COALESCE(pay.paid, 0)::int AS paid, COALESCE(pay.pending, 0)::int AS pending
+            t.total, t.paid, (SELECT count(*)::int FROM payments WHERE stay_id = s.id AND status = 'pending') AS pending
        FROM stays s
-       JOIN rooms r ON r.id = s.room_id
-       LEFT JOIN LATERAL (
-         SELECT sum(amount_paise + tax_paise) AS total FROM charges WHERE stay_id = s.id AND voided_at IS NULL
-       ) ch ON true
-       LEFT JOIN LATERAL (
-         SELECT count(*) FILTER (WHERE status = 'pending') AS pending,
-                sum(amount_paise) FILTER (WHERE status = 'confirmed') AS paid
-           FROM payments WHERE stay_id = s.id
-       ) pay ON true
+       JOIN rooms r ON r.id = s.room_id ${BILL_TOTALS}
       WHERE s.hotel_id = $1 AND (s.active OR s.checked_out_at > now() - interval '30 days')
       ORDER BY s.active DESC,
                CASE WHEN s.active THEN length(r.number) END, CASE WHEN s.active THEN r.number END,
@@ -204,16 +198,21 @@ export async function addStaffCharge({ hotelId, stayId, staffId, kind, descripti
     await db.query('SELECT 1 FROM stays WHERE id = $1 AND hotel_id = $2 FOR NO KEY UPDATE', [stayId, hotelId]);
     const bill = await loadBill(db, hotelId, stayId); // 404 if the stay isn't in this hotel
     if (kind === 'discount' && amountPaise > bill.totalPaise) throw new HttpError(400, 'The discount is more than the bill.');
-    return addCharge({ db, hotelId, stayId, kind, description, amountPaise: kind === 'discount' ? -amountPaise : amountPaise, staffId });
+    const added = await addCharge({ db, hotelId, stayId, kind, description, amountPaise: kind === 'discount' ? -amountPaise : amountPaise, staffId });
+    await record({
+      db, hotelId, stayId, staffId, action: kind === 'discount' ? 'Discount given' : 'Added to the bill',
+      detail: `${description}, ${rupees(amountPaise)}${added.tax_paise ? ` + GST ${rupees(added.tax_paise)}` : ''}`,
+    });
+    return added;
   });
   billChanged(hotelId, stayId);
   return charge;
 }
 
 /** Removes a line the front desk added by mistake. Orders/bookings are removed by cancelling them. */
-export async function voidStaffCharge(hotelId, chargeId) {
+export async function voidStaffCharge(hotelId, chargeId, staffId) {
   const { rows: [charge] } = await query(
-    'SELECT id, stay_id, kind FROM charges WHERE id = $1 AND hotel_id = $2 AND voided_at IS NULL', [chargeId, hotelId],
+    'SELECT id, stay_id, kind, description, amount_paise FROM charges WHERE id = $1 AND hotel_id = $2 AND voided_at IS NULL', [chargeId, hotelId],
   );
   if (!charge) throw notFound('Bill item not found');
   if (!STAFF_CHARGE_KINDS.includes(charge.kind)) {
@@ -223,6 +222,7 @@ export async function voidStaffCharge(hotelId, chargeId) {
     throw new HttpError(409, 'This item already has a payment. Remove the payment first.');
   }
   await query('UPDATE charges SET voided_at = now() WHERE id = $1', [chargeId]);
+  await record({ hotelId, stayId: charge.stay_id, staffId, action: 'Removed from the bill', detail: `${charge.description}, ${rupees(Math.abs(charge.amount_paise))}` });
   billChanged(hotelId, charge.stay_id);
 }
 
@@ -261,6 +261,10 @@ async function insertPayment(db, { hotelId, stayId, amountPaise, method, utr, st
   for (const chargeId of chargeIds) {
     await db.query('INSERT INTO payment_charges (payment_id, charge_id) VALUES ($1, $2)', [payment.id, chargeId]);
   }
+  await record({
+    db, hotelId, stayId, staffId, byGuest: fromGuest, action: fromGuest ? 'Guest says they paid' : method === 'advance' ? 'Advance received' : 'Payment received',
+    detail: `${rupees(amountPaise)}${method === 'advance' ? '' : ` by ${METHOD_LABEL[method]}`}${utr ? `, ref ${utr}` : ''}${note ? `. ${note}` : ''}`,
+  });
   return payment;
 }
 
@@ -344,6 +348,10 @@ export async function decidePayment({ hotelId, paymentId, staffId, confirm, note
     [paymentId, hotelId, confirm ? 'confirmed' : 'rejected', staffId, note, confirm ? ['pending'] : ['pending', 'confirmed']],
   );
   if (!payment) throw new HttpError(409, 'This payment was already handled. Please refresh.');
+  await record({
+    hotelId, stayId: payment.stay_id, staffId, action: confirm ? 'Payment confirmed' : payment.from_guest ? 'Payment not received' : 'Payment removed',
+    detail: `${rupees(payment.amount_paise)} by ${METHOD_LABEL[payment.method]}${note ? `. ${note}` : ''}`,
+  });
   if (payment.from_guest) {
     await tellGuest(hotelId, payment.stay_id, confirm
       ? `Payment of ${rupees(payment.amount_paise)} confirmed. Thank you!`

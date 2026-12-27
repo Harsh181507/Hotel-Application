@@ -6,6 +6,7 @@ import { query, transaction } from '../db/pool.js';
 import { broadcastMessage, saveMessage } from './chat.js';
 import { emitOps } from './realtime.js';
 import { HttpError, notFound } from './errors.js';
+import { record } from './history.js';
 import { checkBookable, formatMoment, hhmmOf, hotelNow, localSql, minutesOf } from './hoteltime.js';
 
 export const SLOT_MINUTES = 30;
@@ -59,8 +60,9 @@ export async function deleteTable(hotelId, tableId) {
     `SELECT 1 FROM table_bookings WHERE table_id = $1 AND status = ANY($2) AND ends_at > now() LIMIT 1`, [tableId, BLOCKING],
   );
   if (busy) throw new HttpError(409, 'This table has upcoming bookings. Switch it off instead, or cancel the bookings first.');
-  const { rowCount } = await query('DELETE FROM dining_tables WHERE id = $1 AND hotel_id = $2', [tableId, hotelId]);
-  if (!rowCount) throw notFound('Table not found');
+  const { rows: [gone] } = await query('DELETE FROM dining_tables WHERE id = $1 AND hotel_id = $2 RETURNING name', [tableId, hotelId]);
+  if (!gone) throw notFound('Table not found');
+  return gone;
 }
 
 /** A starting layout for a new restaurant: 4 tables for 2, 4 for 4, 2 for 6. */
@@ -206,6 +208,7 @@ export async function bookTable({ hotelId, stayId, date, time, people, note = ''
   });
 
   const booking = await getBooking(hotelId, bookingId);
+  await record({ hotelId, stayId, byGuest: true, action: 'Table booked', detail: `${people} ${people === 1 ? 'person' : 'people'}, ${formatMoment(slot.at, day.timezone)}, table ${booking.tableName}` });
   await tellGuest(hotelId, stayId,
     `Table booked for ${people} on ${formatMoment(slot.at, day.timezone)} (table ${booking.tableName}). See you at the restaurant!`);
   emitOps(hotelId, 'kitchen', 'table:booked', booking, stayId);
@@ -213,7 +216,7 @@ export async function bookTable({ hotelId, stayId, date, time, people, note = ''
 }
 
 /** Guests can cancel their own booking before it starts; the restaurant can change any status. */
-export async function setTableBookingStatus(hotelId, bookingId, status, { byGuestStayId = null } = {}) {
+export async function setTableBookingStatus(hotelId, bookingId, status, { byGuestStayId = null, staffId = null } = {}) {
   const booking = await getBooking(hotelId, bookingId);
   if (!booking || (byGuestStayId && booking.stayId !== byGuestStayId)) throw notFound('Booking not found');
   if (booking.status === status) return booking;
@@ -232,8 +235,9 @@ export async function setTableBookingStatus(hotelId, bookingId, status, { byGues
   }
   await query('UPDATE table_bookings SET status = $2 WHERE id = $1', [bookingId, status]);
   const updated = await getBooking(hotelId, bookingId);
+  const { timezone } = await hotelNow({ query }, hotelId);
+  await record({ hotelId, stayId: booking.stayId, staffId, byGuest: Boolean(byGuestStayId), action: `Table booking ${status.replace('_', '-')}`, detail: `${formatMoment(booking.startsAt, timezone)}, table ${booking.tableName ?? '-'}` });
   if (status === 'cancelled') {
-    const { timezone } = await hotelNow({ query }, hotelId);
     await tellGuest(hotelId, booking.stayId, byGuestStayId
       ? `Table booking for ${formatMoment(booking.startsAt, timezone)} cancelled.`
       : `Your table booking for ${formatMoment(booking.startsAt, timezone)} was cancelled by the restaurant. Please message us if you have questions.`);

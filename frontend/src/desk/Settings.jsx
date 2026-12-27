@@ -5,6 +5,7 @@ import { toast } from '../lib/toast.js';
 import Field from '../components/Field.jsx';
 import UpiQr from '../components/UpiQr.jsx';
 import { shrinkImage } from './MenuEditor.jsx';
+import SheetCard from './SheetCard.jsx';
 
 const MODES = [
   { key: 'always', label: 'Always on', Icon: Bot, help: 'Replies to guests instantly, day and night. Goes quiet while a receptionist is chatting with that guest.' },
@@ -178,6 +179,8 @@ export default function Settings({ call }) {
           Rooms must be checked by the front desk before they are ready
         </label>
       </section>
+
+      <SheetCard call={call} />
 
       <button className="btn btn-primary btn-lg" disabled={busy}>{busy ? <span className="spinner spinner-light" /> : 'Save settings'}</button>
     </form>

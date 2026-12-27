@@ -5,6 +5,7 @@ import { broadcastMessage, saveMessage } from './chat.js';
 import { emitOps } from './realtime.js';
 import { HttpError } from './errors.js';
 import { addCharge, billChanged, chargeHasPayment, rupees, voidChargeFor } from './billing.js';
+import { record } from './history.js';
 
 export const ORDER_STATUSES = ['placed', 'preparing', 'on_the_way', 'delivered', 'cancelled'];
 
@@ -82,6 +83,7 @@ export async function placeOrder({ hotelId, stayId, lines, note }) {
         [order.id, id, item.name, item.price_paise, qty],
       );
     }
+    await record({ db, hotelId, stayId, byGuest: true, action: `Order #${order.id} placed`, detail: `${summary}, ${rupees(total)}${note ? `. Note: ${note}` : ''}` });
     return { orderId: order.id, charge };
   });
 
@@ -101,9 +103,11 @@ const GUEST_UPDATES = {
   cancelled: (id) => `Order #${id} was cancelled.`,
 };
 
+const DONE_WORD = { preparing: 'being prepared', on_the_way: 'on the way', delivered: 'delivered', cancelled: 'cancelled' };
+
 // Orders only move forward (placed -> preparing -> on the way -> delivered);
 // they can be cancelled any time before delivery.
-export async function setOrderStatus(hotelId, orderId, status, { byGuestStayId = null } = {}) {
+export async function setOrderStatus(hotelId, orderId, status, { byGuestStayId = null, staffId = null } = {}) {
   const current = await getOrder(hotelId, orderId);
   if (!current || (byGuestStayId && current.stay_id !== byGuestStayId)) throw new HttpError(404, 'Order not found');
   if (current.status === status) return current;
@@ -121,6 +125,7 @@ export async function setOrderStatus(hotelId, orderId, status, { byGuestStayId =
   await transaction(async (db) => {
     await db.query('UPDATE orders SET status = $3, updated_at = now(), escalated_at = NULL, alert_level = 0, alerted_at = NULL WHERE id = $1 AND hotel_id = $2', [orderId, hotelId, status]);
     if (status === 'cancelled') await voidChargeFor(db, 'order_id', orderId);
+    await record({ db, hotelId, stayId: current.stay_id, staffId, byGuest: Boolean(byGuestStayId), action: `Order #${orderId} ${DONE_WORD[status]}` });
   });
   if (status === 'cancelled') billChanged(hotelId, current.stay_id);
   const order = await getOrder(hotelId, orderId);

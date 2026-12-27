@@ -113,7 +113,7 @@ export async function startCleaning(hotelId, roomId, staffId) {
  * check ("inspect"); otherwise (or when inspected) it is ready for guests.
  * The guest's open cleaning requests are completed and they're told in chat.
  */
-export async function completeRoomCleaning(hotelId, roomId, { inspected = false } = {}) {
+export async function completeRoomCleaning(hotelId, roomId, { inspected = false, staffId = null } = {}) {
   const { rows: [hotel] } = await query('SELECT require_inspection FROM hotels WHERE id = $1', [hotelId]);
   const next = hotel?.require_inspection && !inspected ? 'inspect' : 'ready';
   await query(
@@ -122,7 +122,7 @@ export async function completeRoomCleaning(hotelId, roomId, { inspected = false 
     [roomId, hotelId, next],
   );
   const room = await broadcastRoom(hotelId, roomId);
-  await completeCleaningRequests(hotelId, roomId);
+  await completeCleaningRequests(hotelId, roomId, staffId);
   return room;
 }
 

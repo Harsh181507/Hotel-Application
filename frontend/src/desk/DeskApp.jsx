@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import {
   Inbox as InboxIcon, BedDouble, ClipboardList, BookOpen, LogOut, LogIn, ChefHat, Sparkles, UtensilsCrossed,
-  Users, Settings as SettingsIcon, BellRing, Receipt, Armchair, Car, Star, Waves,
+  Users, Settings as SettingsIcon, BellRing, Receipt, Armchair, Car, Star, Waves, History as HistoryIcon,
 } from 'lucide-react';
 import { api, createClient } from '../lib/api.js';
 import { useSession } from '../lib/session.js';
@@ -21,6 +21,7 @@ import Housekeeping from './Housekeeping.jsx';
 import Team from './Team.jsx';
 import Settings from './Settings.jsx';
 import Bills from './Bills.jsx';
+import History from './History.jsx';
 import TableBookings, { alertTableBooked } from './TableBookings.jsx';
 import Vehicles from './Vehicles.jsx';
 import Facilities, { alertFacilityBooked } from './Facilities.jsx';
@@ -96,6 +97,7 @@ const PAGES = {
   menu: { label: 'Menu', Icon: UtensilsCrossed, roles: ['admin', 'reception', 'kitchen'] },
   answers: { label: 'Answers', Icon: BookOpen, roles: ['admin', 'reception'] },
   feedback: { label: 'Feedback', Icon: Star, roles: ['admin', 'reception'] },
+  history: { label: 'History', Icon: HistoryIcon, roles: ['admin'] },
   team: { label: 'Team', Icon: Users, roles: ['admin'] },
   settings: { label: 'Settings', Icon: SettingsIcon, roles: ['admin'] },
 };
@@ -307,6 +309,7 @@ function DeskShell({ session, logout }) {
           {can('menu') && <Route path="menu" element={<MenuEditor call={call} role={role} />} />}
           {can('answers') && <Route path="answers" element={<FaqEditor call={call} />} />}
           {can('feedback') && <Route path="feedback" element={<FeedbackPage call={call} socket={socket} />} />}
+          {can('history') && <Route path="history" element={<History call={call} socket={socket} />} />}
           {can('team') && <Route path="team" element={<Team call={call} staffId={staff.id} />} />}
           {can('settings') && <Route path="settings" element={<Settings call={call} />} />}
           <Route path="*" element={<Navigate to={`/desk/${home}`} replace />} />

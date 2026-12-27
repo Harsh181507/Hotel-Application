@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { HttpError } from '../lib/errors.js';
 import { emitToStaff } from '../lib/realtime.js';
+import { record } from '../lib/history.js';
 import { requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 
 export const FEEDBACK_DAYS = 14;
@@ -27,7 +28,7 @@ export async function createFeedbackForm(db, hotelId, stayId) {
   return f.token;
 }
 
-const FORM_SELECT = `SELECT f.id, f.hotel_id, f.rating, f.comment, f.submitted_at, f.created_at,
+const FORM_SELECT = `SELECT f.id, f.hotel_id, f.stay_id, f.rating, f.comment, f.submitted_at, f.created_at,
          f.created_at < now() - interval '${FEEDBACK_DAYS} days' AS expired,
          s.guest_name, r.number AS room_number, h.name AS hotel_name, h.review_url
     FROM feedback f JOIN stays s ON s.id = f.stay_id JOIN rooms r ON r.id = s.room_id
@@ -71,6 +72,7 @@ publicFeedback.post('/:token', async (req, res) => {
     [f.id, rating, comment],
   );
   if (!rowCount) throw new HttpError(409, 'Thank you, we already have your feedback.');
+  await record({ hotelId: f.hotel_id, stayId: f.stay_id, byGuest: true, action: `Feedback: ${rating} of 5 stars`, detail: comment });
   emitToStaff(f.hotel_id, 'feedback:new', {
     id: f.id, rating, comment, guestName: f.guest_name, roomNumber: f.room_number, happy: rating >= HAPPY_RATING,
   });

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { notFound } from '../lib/errors.js';
+import { recordWork } from '../lib/history.js';
 import {
   broadcastRoom, completeRoomCleaning, getHkRoom, listHkRooms, markDailyCleaning, markRoomDirty, startCleaning,
 } from '../lib/housekeeping.js';
@@ -47,8 +48,9 @@ router.post('/rooms/:id/status', async (req, res) => {
   let updated;
   if (status === 'dirty') updated = await markRoomDirty(hotelId, room.id);
   else if (status === 'cleaning') updated = await startCleaning(hotelId, room.id, req.user.role === 'housekeeping' ? req.user.id : null);
-  else if (status === 'clean') updated = await completeRoomCleaning(hotelId, room.id);
-  else updated = await completeRoomCleaning(hotelId, room.id, { inspected: isDesk || room.hk_status === 'inspect' });
+  else if (status === 'clean') updated = await completeRoomCleaning(hotelId, room.id, { staffId: req.user.id });
+  else updated = await completeRoomCleaning(hotelId, room.id, { inspected: isDesk || room.hk_status === 'inspect', staffId: req.user.id });
+  await recordWork(req, 'housekeeping', { dirty: 'Needs cleaning', cleaning: 'Cleaning started', clean: 'Cleaning finished', ready: 'Ready for guests' }[status], `Room ${room.number}`);
   res.json(updated);
 });
 
@@ -75,12 +77,21 @@ router.patch('/rooms/:id', desk, async (req, res) => {
      WHERE id = $1 AND hotel_id = $2`,
     [room.id, req.user.hotelId, b.assignedTo !== undefined, b.assignedTo ?? null, b.priority ?? null, b.note ?? null],
   );
-  res.json(await broadcastRoom(req.user.hotelId, room.id));
+  const updated = await broadcastRoom(req.user.hotelId, room.id);
+  const changes = [
+    b.assignedTo !== undefined && (updated.hk_assigned_name ? `given to ${updated.hk_assigned_name}` : 'given to nobody'),
+    b.priority !== undefined && (b.priority ? 'clean first' : 'normal priority'),
+    b.note !== undefined && (b.note ? `note: ${b.note}` : 'note removed'),
+  ].filter(Boolean);
+  if (changes.length) await recordWork(req, 'housekeeping', 'Cleaning plan changed', `Room ${room.number}, ${changes.join(', ')}`);
+  res.json(updated);
 });
 
 // POST /api/staff/housekeeping/daily  -> occupied rooms need their daily cleaning
 router.post('/daily', desk, async (req, res) => {
-  res.json({ marked: await markDailyCleaning(req.user.hotelId) });
+  const marked = await markDailyCleaning(req.user.hotelId);
+  await recordWork(req, 'housekeeping', 'Daily cleaning started', `${marked} rooms`);
+  res.json({ marked });
 });
 
 export default router;

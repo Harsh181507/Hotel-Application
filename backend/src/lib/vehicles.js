@@ -5,6 +5,7 @@ import { query, transaction } from '../db/pool.js';
 import { broadcastMessage, saveMessage } from './chat.js';
 import { emitOps } from './realtime.js';
 import { HttpError, notFound } from './errors.js';
+import { record } from './history.js';
 import { addCharge, billChanged, chargeHasPayment, rupees, voidChargeFor } from './billing.js';
 import { checkBookable, formatMoment, formatTime, hotelMoment, hotelNow, localSql } from './hoteltime.js';
 
@@ -64,8 +65,9 @@ export async function archiveVehicle(hotelId, vehicleId) {
     [vehicleId, hotelId],
   );
   if (busy) throw new HttpError(409, 'This vehicle has upcoming bookings. Cancel them first, or switch "Available" off.');
-  const { rowCount } = await query('UPDATE vehicles SET archived = true WHERE id = $1 AND hotel_id = $2', [vehicleId, hotelId]);
-  if (!rowCount) throw notFound('Vehicle not found');
+  const { rows: [gone] } = await query('UPDATE vehicles SET archived = true WHERE id = $1 AND hotel_id = $2 RETURNING name, type', [vehicleId, hotelId]);
+  if (!gone) throw notFound('Vehicle not found');
+  return gone;
 }
 
 // ---------- Bookings ----------
@@ -183,6 +185,7 @@ export async function bookVehicle({ hotelId, stayId, vehicleId, date, time, hour
       db, hotelId, stayId, kind: 'vehicle', description: `${vehicleLabel(v)}, ${when}`.slice(0, 300),
       amountPaise: price, vehicleBookingId: booking.id,
     });
+    await record({ db, hotelId, stayId, byGuest: true, action: 'Vehicle booked', detail: `${vehicleLabel(v)}, ${when}, ${rupees(price)}` });
     return { bookingId: booking.id, charge: added, vehicle: v };
   });
 
@@ -198,7 +201,7 @@ export async function bookVehicle({ hotelId, stayId, vehicleId, date, time, hour
 }
 
 /** Guests can cancel their own unpaid booking before it starts; the front desk can cancel or complete any. */
-export async function setVehicleBookingStatus(hotelId, bookingId, status, { byGuestStayId = null } = {}) {
+export async function setVehicleBookingStatus(hotelId, bookingId, status, { byGuestStayId = null, staffId = null } = {}) {
   const booking = await getBooking(hotelId, bookingId);
   if (!booking || (byGuestStayId && booking.stayId !== byGuestStayId)) throw notFound('Booking not found');
   if (booking.status !== 'confirmed') throw new HttpError(409, `This booking is already ${booking.status}.`);
@@ -212,6 +215,7 @@ export async function setVehicleBookingStatus(hotelId, bookingId, status, { byGu
   await transaction(async (db) => {
     await db.query('UPDATE vehicle_bookings SET status = $2 WHERE id = $1', [bookingId, status]);
     if (status === 'cancelled') await voidChargeFor(db, 'vehicle_booking_id', bookingId);
+    await record({ db, hotelId, stayId: booking.stayId, staffId, byGuest: Boolean(byGuestStayId), action: `Vehicle booking ${status}`, detail: vehicleLabel({ name: booking.vehicle.name || booking.vehicle.type, plate_number: booking.vehicle.plateNumber }) });
   });
   const updated = await getBooking(hotelId, bookingId);
   if (status === 'cancelled') {

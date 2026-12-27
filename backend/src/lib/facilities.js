@@ -5,6 +5,7 @@ import { query, transaction } from '../db/pool.js';
 import { broadcastMessage, saveMessage } from './chat.js';
 import { emitOps } from './realtime.js';
 import { HttpError, notFound } from './errors.js';
+import { record } from './history.js';
 import { addCharge, billChanged, chargeHasPayment, rupees, voidChargeFor } from './billing.js';
 import { checkBookable, formatMoment, formatTime, hhmmOf, localSql, minutesOf } from './hoteltime.js';
 
@@ -74,13 +75,14 @@ export async function addSampleFacilities(hotelId) {
 
 /** Removes it from the list (kept for old bills). Not while it has upcoming bookings. */
 export async function archiveFacility(hotelId, facilityId) {
-  await transaction(async (db) => {
-    await lockFacility(db, hotelId, facilityId);
+  return transaction(async (db) => {
+    const gone = await lockFacility(db, hotelId, facilityId);
     const { rows: [busy] } = await db.query(
       'SELECT 1 FROM facility_bookings WHERE facility_id = $1 AND status = ANY($2) AND ends_at > now() LIMIT 1', [facilityId, BLOCKING],
     );
     if (busy) throw new HttpError(409, 'This has upcoming bookings. Cancel them first, or switch it off.');
     await db.query('UPDATE facilities SET archived = true WHERE id = $1', [facilityId]);
+    return gone;
   });
 }
 
@@ -204,6 +206,7 @@ export async function bookFacility({ hotelId, stayId, facilityId, date, time, pe
     const charge = price ? await addCharge({
       db, hotelId, stayId, kind: 'facility', description: what.slice(0, 300), amountPaise: price, facilityBookingId: booking.id,
     }) : null;
+    await record({ db, hotelId, stayId, byGuest: true, action: `${f.name} booked`, detail: `${people} ${people === 1 ? 'person' : 'people'}, ${when}${price ? `, ${rupees(price)}` : ''}` });
     return { id: booking.id, what, charge };
   });
 
@@ -216,7 +219,7 @@ export async function bookFacility({ hotelId, stayId, facilityId, date, time, pe
 }
 
 /** Guests can cancel their own unpaid booking before it starts; the front desk can change any status. */
-export async function setFacilityBookingStatus(hotelId, bookingId, status, { byGuestStayId = null } = {}) {
+export async function setFacilityBookingStatus(hotelId, bookingId, status, { byGuestStayId = null, staffId = null } = {}) {
   const found = await getBooking(hotelId, bookingId);
   if (!found || (byGuestStayId && found.stayId !== byGuestStayId)) throw notFound('Booking not found');
   const changed = await transaction(async (db) => {
@@ -236,6 +239,7 @@ export async function setFacilityBookingStatus(hotelId, bookingId, status, { byG
     }
     await db.query('UPDATE facility_bookings SET status = $2 WHERE id = $1', [bookingId, status]);
     if (status === 'cancelled') await voidChargeFor(db, 'facility_booking_id', bookingId);
+    await record({ db, hotelId, stayId: found.stayId, staffId, byGuest: Boolean(byGuestStayId), action: `${found.name} booking ${status.replace('_', '-')}` });
     return true;
   });
   const booking = await getBooking(hotelId, bookingId);

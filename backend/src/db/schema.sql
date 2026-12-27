@@ -444,6 +444,67 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS alerted_at TIMESTAMPTZ;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS alert_level INT NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS alerted_at TIMESTAMPTZ;
 
+-- ---------- History: who did what (see lib/history.js) ----------
+CREATE TABLE IF NOT EXISTS activity_log (
+  id          BIGSERIAL PRIMARY KEY,
+  hotel_id    INT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  stay_id     INT REFERENCES stays(id) ON DELETE CASCADE,
+  area        TEXT NOT NULL DEFAULT 'stay',
+  staff_id    INT REFERENCES staff(id) ON DELETE SET NULL,
+  by_guest    BOOLEAN NOT NULL DEFAULT false,
+  action      TEXT NOT NULL,
+  detail      TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS activity_log_hotel ON activity_log (hotel_id, id DESC);
+CREATE INDEX IF NOT EXISTS activity_log_stay ON activity_log (stay_id);
+
+-- The hotel's own sheet for finished stays, and each stay's bill as that sheet has it (jobs/historySheet.js).
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS history_sheet_id TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS hotels_history_sheet ON hotels (history_sheet_id) WHERE history_sheet_id <> '';
+ALTER TABLE stays ADD COLUMN IF NOT EXISTS sheet_saved JSONB;
+
+-- Stays from before the history existed get their lines from what was stored (a stay with any line is left alone).
+INSERT INTO activity_log (hotel_id, stay_id, action, detail, staff_id, by_guest, created_at)
+SELECT s.hotel_id, s.id, x.action, left(x.detail, 500), x.staff_id, x.by_guest, x.at
+  FROM stays s JOIN hotels h ON h.id = s.hotel_id JOIN rooms r ON r.id = s.room_id
+ CROSS JOIN LATERAL (
+   SELECT 'Checked in' AS action, 'Room ' || r.number AS detail, NULL::int AS staff_id, false AS by_guest, s.checked_in_at AS at
+   UNION ALL SELECT 'Checked out', '', NULL, false, s.checked_out_at WHERE s.checked_out_at IS NOT NULL
+   UNION ALL SELECT initcap(q.type) || ' request', q.details, NULL, true, q.created_at FROM requests q WHERE q.stay_id = s.id
+   UNION ALL SELECT initcap(q.type) || ' request ' || q.status, '', q.assigned_to, false, q.updated_at
+               FROM requests q WHERE q.stay_id = s.id AND q.status IN ('done', 'cancelled')
+   UNION ALL SELECT 'Order #' || o.id || ' placed',
+                    (SELECT string_agg(i.quantity || '× ' || i.name, ', ' ORDER BY i.id) FROM order_items i WHERE i.order_id = o.id), NULL, true, o.created_at
+               FROM orders o WHERE o.stay_id = s.id
+   UNION ALL SELECT 'Order #' || o.id || ' ' || o.status, '', NULL, false, o.updated_at
+               FROM orders o WHERE o.stay_id = s.id AND o.status IN ('delivered', 'cancelled')
+   UNION ALL SELECT 'Table booked', b.party_size || ' people, ' || to_char(b.starts_at AT TIME ZONE h.timezone, 'FMDD Mon, FMHH12:MI am')
+                    || CASE WHEN b.status IN ('cancelled', 'no_show') THEN ' (' || replace(b.status, '_', '-') || ')' ELSE '' END, NULL, true, b.created_at
+               FROM table_bookings b WHERE b.stay_id = s.id
+   UNION ALL SELECT 'Vehicle booked', COALESCE(NULLIF(v.name, ''), v.type) || ', ' || to_char(b.starts_at AT TIME ZONE h.timezone, 'FMDD Mon, FMHH12:MI am')
+                    || CASE WHEN b.status = 'cancelled' THEN ' (cancelled)' ELSE '' END, NULL, true, b.created_at
+               FROM vehicle_bookings b JOIN vehicles v ON v.id = b.vehicle_id WHERE b.stay_id = s.id
+   UNION ALL SELECT f.name || ' booked', b.people || ' people, ' || to_char(b.starts_at AT TIME ZONE h.timezone, 'FMDD Mon, FMHH12:MI am')
+                    || CASE WHEN b.status IN ('cancelled', 'no_show') THEN ' (' || replace(b.status, '_', '-') || ')' ELSE '' END, NULL, true, b.created_at
+               FROM facility_bookings b JOIN facilities f ON f.id = b.facility_id WHERE b.stay_id = s.id
+   UNION ALL SELECT CASE WHEN c.kind = 'discount' THEN 'Discount given' ELSE 'Added to the bill' END,
+                    c.description || ', ₹' || trim_scale(abs(c.amount_paise + c.tax_paise) / 100.0), c.created_by, false, c.created_at
+               FROM charges c WHERE c.stay_id = s.id AND c.kind IN ('restaurant', 'extra', 'discount')
+   UNION ALL SELECT 'Removed from the bill', c.description, NULL, false, c.voided_at
+               FROM charges c WHERE c.stay_id = s.id AND c.kind IN ('restaurant', 'extra', 'discount') AND c.voided_at IS NOT NULL
+   UNION ALL SELECT CASE WHEN p.from_guest THEN 'Guest says they paid' ELSE 'Payment received' END,
+                    '₹' || trim_scale(p.amount_paise / 100.0) || ' (' || p.method || ')', CASE WHEN p.from_guest THEN NULL ELSE p.staff_id END, p.from_guest, p.created_at
+               FROM payments p WHERE p.stay_id = s.id
+   UNION ALL SELECT CASE WHEN p.status = 'confirmed' THEN 'Payment confirmed' ELSE 'Payment not received' END,
+                    '₹' || trim_scale(p.amount_paise / 100.0), p.staff_id, false, p.decided_at
+               FROM payments p WHERE p.stay_id = s.id AND p.decided_at IS NOT NULL AND (p.from_guest OR p.status = 'rejected')
+   UNION ALL SELECT 'Feedback: ' || f.rating || ' of 5 stars', f.comment, NULL, true, f.submitted_at
+               FROM feedback f WHERE f.stay_id = s.id AND f.submitted_at IS NOT NULL
+ ) x
+ WHERE NOT EXISTS (SELECT 1 FROM activity_log a WHERE a.stay_id = s.id)
+ ORDER BY x.at, s.id;
+
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the
 -- project's public ("anon") key. Row-level security with no policies blocks

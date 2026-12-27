@@ -1,4 +1,5 @@
-// Appends rows to one Google Sheet using a Google Cloud service account.
+// Appends rows to Google Sheets using a Google Cloud service account: Signmozo's guest list
+// (GOOGLE_SHEET_ID), and each hotel's own history sheet (its link is in the hotel's Settings).
 // No extra packages: the service account signs a JWT (RS256) that Google
 // exchanges for a short-lived access token.
 //
@@ -11,6 +12,7 @@ import crypto from 'node:crypto';
 
 const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 const SHEETS_URL = (process.env.GOOGLE_SHEETS_URL || 'https://sheets.googleapis.com').replace(/\/$/, '');
+const DOCS_URL = (process.env.GOOGLE_DOCS_URL || 'https://docs.google.com').replace(/\/$/, '');
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 
 function readAccount() {
@@ -30,6 +32,8 @@ function readAccount() {
 const account = readAccount();
 const sheetId = (process.env.GOOGLE_SHEET_ID || '').trim();
 const tab = (process.env.GOOGLE_SHEET_TAB || 'Guests').trim();
+export const backupSheetId = sheetId;
+export const googleReady = Boolean(account);
 export const sheetsEnabled = Boolean(account && sheetId);
 export const serviceAccountEmail = account?.client_email || '';
 
@@ -53,8 +57,8 @@ async function accessToken() {
   return cached.token;
 }
 
-async function sheets(method, path, body) {
-  const res = await fetch(`${SHEETS_URL}/v4/spreadsheets/${encodeURIComponent(sheetId)}${path}`, {
+async function sheets(method, path, body, id = sheetId) {
+  const res = await fetch(`${SHEETS_URL}/v4/spreadsheets/${encodeURIComponent(id)}${path}`, {
     method,
     headers: { authorization: `Bearer ${await accessToken()}`, ...(body && { 'content-type': 'application/json' }) },
     body: body && JSON.stringify(body),
@@ -63,7 +67,7 @@ async function sheets(method, path, body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const hint = res.status === 403 ? ` Share the sheet with ${account.client_email} as Editor.`
-      : res.status === 404 ? ' Check GOOGLE_SHEET_ID and the tab name.' : '';
+      : res.status === 404 ? id === sheetId ? ' Check GOOGLE_SHEET_ID and the tab name.' : ' Check the link of the sheet.' : '';
     throw new Error(`Google Sheets error ${res.status}: ${data.error?.message || 'unknown'}.${hint}`);
   }
   return data;
@@ -82,4 +86,17 @@ export async function appendRows(header, rows) {
     headerChecked = true;
   }
   await sheets('POST', `/values/${range('A1')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: rows });
+}
+
+/** The same for a hotel's own sheet: its first tab, whatever that is called. */
+export async function appendTo(id, header, rows) {
+  const first = await sheets('GET', '/values/A1:A1', null, id);
+  await sheets('POST', '/values/A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: first.values?.length ? rows : [header, ...rows] }, id);
+}
+
+/** Guests' names and phone numbers must not be readable by everyone who has the link. */
+export async function isPublicSheet(id) {
+  const res = await fetch(`${DOCS_URL}/spreadsheets/d/${id}/export?format=csv`, { redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+  await res.body?.cancel();
+  return res.ok || (res.status >= 300 && res.status < 400 && /googleusercontent\.com/.test(res.headers.get('location') ?? ''));
 }

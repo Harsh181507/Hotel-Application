@@ -19,6 +19,7 @@ import { invalidateFaqCache } from '../lib/autopilot.js';
 import { subscriptionOf } from '../lib/subscription.js';
 import { stayBill } from '../lib/orders.js';
 import { completeRoomCleaning, floorOf, markRoomDirty, reassignRoomsOf } from '../lib/housekeeping.js';
+import { record, recordWork } from '../lib/history.js';
 import { createFeedbackForm } from './feedback.js';
 
 const router = Router();
@@ -37,6 +38,9 @@ const pageSchema = z.object({
   before: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+
+// Records something about one guest's stay.
+const recordStay = (req, stayId, action, detail = '') => record({ hotelId: req.user.hotelId, stayId, staffId: req.user.id, action, detail });
 
 const roomLink = (qrToken) => `${config.guestAppUrl}/guest/?room=${qrToken}`;
 
@@ -114,6 +118,7 @@ router.post('/rooms', requireAdmin, async (req, res) => {
     );
     return r;
   });
+  await recordWork(req, 'rooms', 'Room added', `Room ${room.number}`);
   res.status(201).json({ id: room.id, number: room.number, link: roomLink(room.qr_token), hkStatus: room.hk_status, dnd: room.dnd, stay: null });
 });
 
@@ -122,8 +127,9 @@ router.delete('/rooms/:id', requireAdmin, async (req, res) => {
   const roomId = id.parse(req.params.id);
   const { rows: [busy] } = await query('SELECT 1 FROM stays WHERE room_id = $1 AND active', [roomId]);
   if (busy) throw new HttpError(409, 'Check the guest out first');
-  const { rowCount } = await query('DELETE FROM rooms WHERE id = $1 AND hotel_id = $2', [roomId, req.user.hotelId]);
-  if (!rowCount) throw notFound('Room not found');
+  const { rows: [gone] } = await query('DELETE FROM rooms WHERE id = $1 AND hotel_id = $2 RETURNING number', [roomId, req.user.hotelId]);
+  if (!gone) throw notFound('Room not found');
+  await recordWork(req, 'rooms', 'Room deleted', `Room ${gone.number}, with its past guests`);
   res.status(204).end();
 });
 
@@ -147,6 +153,7 @@ router.post('/rooms/:id/checkin', desk, async (req, res) => {
     if (err.code === '23505') throw new HttpError(409, `Room ${room.number} already has a guest checked in`);
     throw err;
   }
+  await recordStay(req, stay.id, 'Checked in', `Room ${room.number}`);
   // A new guest starts with Do-not-disturb off.
   await query('UPDATE rooms SET dnd = false WHERE id = $1', [room.id]);
   stay.room_number = room.number;
@@ -168,6 +175,12 @@ router.patch('/stays/:id', desk, async (req, res) => {
       WHERE id = $1 RETURNING *`,
     [stay.id, name, body.guestLogin ?? stay.guest_login, phone, changed],
   );
+  const changes = [
+    name !== stay.guest_name && `name ${stay.guest_name} to ${name}`,
+    phone !== stay.guest_phone && `phone ${stay.guest_phone || 'none'} to ${phone || 'none'}`,
+    updated.guest_login !== stay.guest_login && `guest ID ${stay.guest_login} to ${updated.guest_login}`,
+  ].filter(Boolean);
+  if (changes.length) await recordStay(req, stay.id, 'Guest details changed', changes.join(', '));
   updated.room_number = stay.room_number;
   emitToStaff(req.user.hotelId, 'stay:updated', publicStay(updated));
   res.json(publicStay(updated));
@@ -182,6 +195,7 @@ router.post('/stays/:id/new-code', desk, async (req, res) => {
       WHERE id = $1`,
     [stay.id, await bcrypt.hash(code, 10)],
   );
+  await recordStay(req, stay.id, 'New login code given');
   endGuestSessions(stay.id, 'code_changed');
   res.json({ guestId: stay.guest_login, code });
 });
@@ -201,6 +215,7 @@ router.post('/stays/:id/checkout', desk, async (req, res) => {
     [stay.id],
   );
   updated.room_number = stay.room_number;
+  await recordStay(req, stay.id, 'Checked out');
   // The guest's open app switches to the feedback form instead of just logging out.
   const feedbackToken = await createFeedbackForm({ query }, req.user.hotelId, stay.id);
   endGuestSessions(stay.id, 'checked_out', { feedback: feedbackToken });
@@ -281,7 +296,7 @@ router.patch('/requests/:id', async (req, res) => {
   // Finishing a cleaning request also marks the room clean on the board.
   if (request.type === 'housekeeping' && status === 'done') {
     const { rows: [stay] } = await query('SELECT room_id FROM stays WHERE id = $1', [request.stay_id]);
-    if (stay) await completeRoomCleaning(req.user.hotelId, stay.room_id, { fromRequest: true });
+    if (stay) await completeRoomCleaning(req.user.hotelId, stay.room_id, { staffId: req.user.id });
   }
   res.json(request);
 });
@@ -313,6 +328,7 @@ router.post('/faqs', desk, async (req, res) => {
     [req.user.hotelId, f.category, f.question, f.answer, f.keywords, f.sortOrder],
   );
   invalidateFaqCache(req.user.hotelId);
+  await recordWork(req, 'answers', 'Answer added', faq.question);
   res.status(201).json(faq);
 });
 
@@ -325,12 +341,14 @@ router.put('/faqs/:id', desk, async (req, res) => {
   );
   if (!faq) throw notFound('FAQ not found');
   invalidateFaqCache(req.user.hotelId);
+  await recordWork(req, 'answers', 'Answer changed', faq.question);
   res.json(faq);
 });
 
 router.delete('/faqs/:id', desk, async (req, res) => {
-  const { rowCount } = await query('DELETE FROM faqs WHERE id = $1 AND hotel_id = $2', [id.parse(req.params.id), req.user.hotelId]);
-  if (!rowCount) throw notFound('FAQ not found');
+  const { rows: [gone] } = await query('DELETE FROM faqs WHERE id = $1 AND hotel_id = $2 RETURNING question', [id.parse(req.params.id), req.user.hotelId]);
+  if (!gone) throw notFound('FAQ not found');
+  await recordWork(req, 'answers', 'Answer deleted', gone.question);
   invalidateFaqCache(req.user.hotelId);
   res.status(204).end();
 });
@@ -366,6 +384,16 @@ router.get('/settings', desk, async (req, res) => {
   const { rows: [hotel] } = await query(`SELECT ${SETTINGS_COLUMNS} FROM hotels WHERE id = $1`, [req.user.hotelId]);
   res.json(hotel);
 });
+
+// How each setting is called in the history.
+const SETTING_LABELS = {
+  name: 'Hotel name', autopilot_mode: 'Autopilot', night_start: 'Night starts', night_end: 'Night ends', timezone: 'Time zone',
+  escalate_after_minutes: 'Late if not accepted (minutes)', finish_after_minutes: 'Late if not finished (minutes)', require_inspection: 'Rooms are checked after cleaning',
+  payment_qr_image_id: 'QR picture', upi_id: 'UPI ID', payee_name: 'Name on UPI', gstin: 'GSTIN',
+  tax_food_pct: 'GST on food', tax_vehicle_pct: 'GST on vehicles', tax_other_pct: 'GST on other items',
+  restaurant_open: 'Restaurant opens', restaurant_close: 'Restaurant closes', table_booking_minutes: 'Table booking (minutes)', review_url: 'Review link',
+};
+const settingText = (key, v) => (key === 'payment_qr_image_id' ? (v ? 'added' : 'none') : v === true ? 'yes' : v === false ? 'no' : v === '' || v == null ? 'none' : String(v));
 
 // Every field is optional: only the ones sent are changed.
 const taxPct = z.number().min(0).max(50);
@@ -403,13 +431,20 @@ router.put('/settings', requireAdmin, async (req, res) => {
     if (!img) throw new HttpError(400, 'QR picture not found. Please upload it again.');
   }
   const fields = Object.keys(s).filter((key) => s[key] !== undefined); // keys were checked by the schema above
+  const read = async () => (await query(`SELECT ${SETTINGS_COLUMNS} FROM hotels WHERE id = $1`, [req.user.hotelId])).rows[0];
+  const old = await read();
   if (fields.length) {
     await query(
       `UPDATE hotels SET ${fields.map((key, i) => `${key} = $${i + 2}`).join(', ')} WHERE id = $1`,
       [req.user.hotelId, ...fields.map((key) => s[key])],
     );
   }
-  const { rows: [hotel] } = await query(`SELECT ${SETTINGS_COLUMNS} FROM hotels WHERE id = $1`, [req.user.hotelId]);
+  const hotel = await read();
+  const changed = fields.filter((key) => old[key] !== hotel[key]);
+  if (changed.length) {
+    await recordWork(req, 'settings', 'Settings changed',
+      changed.map((key) => `${SETTING_LABELS[key]}: ${key === 'payment_qr_image_id' && old[key] && hotel[key] ? 'changed' : `${settingText(key, old[key])} to ${settingText(key, hotel[key])}`}`).join('; '));
+  }
   res.json(hotel);
 });
 
@@ -437,6 +472,7 @@ router.post('/users', requireAdmin, async (req, res) => {
        RETURNING ${USER_COLUMNS}`,
       [req.user.hotelId, u.name, u.login, await bcrypt.hash(u.password, 10), u.role, u.floors.replace(/\s+/g, '')],
     );
+    await recordWork(req, 'team', 'Staff added', `${user.name}, ${user.role}`);
     res.status(201).json(user);
   } catch (err) {
     if (err.code === '23505') throw new HttpError(409, 'That login ID is already taken');
@@ -457,6 +493,8 @@ router.patch('/users/:id', requireAdmin, async (req, res) => {
   if (userId === req.user.id && (u.active === false || (u.role && u.role !== 'admin'))) {
     throw new HttpError(400, 'You cannot disable or demote yourself');
   }
+  const { rows: [old] } = await query('SELECT name, active, role, floors FROM staff WHERE id = $1 AND hotel_id = $2', [userId, req.user.hotelId]);
+  if (!old) throw notFound('Staff member not found');
   const { rows: [user] } = await query(
     `UPDATE staff SET
        name = COALESCE($3, name),
@@ -470,6 +508,14 @@ router.patch('/users/:id', requireAdmin, async (req, res) => {
       u.password ? await bcrypt.hash(u.password, 10) : null, u.floors?.replace(/\s+/g, '') ?? null],
   );
   if (!user) throw notFound('Staff member not found');
+  const changes = [
+    user.name !== old.name && `was ${old.name}`,
+    user.role !== old.role && `${old.role} to ${user.role}`,
+    user.active !== old.active && (user.active ? 'login switched on' : 'login switched off'),
+    user.floors !== old.floors && `floors ${user.floors || 'none'}`,
+    u.password && 'new password',
+  ].filter(Boolean);
+  if (changes.length) await recordWork(req, 'team', 'Staff changed', [user.name, ...changes].join(', '));
   // A housekeeper who left (or changed job) hands their unfinished rooms to the others.
   if (!user.active || user.role !== 'housekeeping') await reassignRoomsOf(req.user.hotelId, user.id);
   res.json(user);

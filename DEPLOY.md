@@ -105,6 +105,18 @@ error (for example "share the sheet with ..."). Guests' phone numbers are
 personal data: tell hotels to mention to guests that their name and number
 are kept by the hotel's service provider.
 
+## 3d. History, and each hotel's own Google Sheet
+
+The hotel's admin sees a **History** page: one row for each guest stay, one row
+a day for menu, team and settings changes, with who did what.
+
+A hotel can also connect its own Google Sheet in **Settings, Google Sheet**.
+Every guest who checks out is saved there as one row (dates, room, name, phone,
+items, GST, paid, still due). It uses the same `GOOGLE_SERVICE_ACCOUNT_JSON` as
+above; `GOOGLE_SHEET_ID` is not needed for it. In the sheet: Share, keep it
+"Restricted", add the e-mail shown in Settings as Editor, then paste the link.
+A sheet that anyone with the link can open is refused.
+
 ## 4. Updating later
 
 Change code on your PC, test with `npm run dev`, then:

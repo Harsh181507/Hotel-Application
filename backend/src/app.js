@@ -9,6 +9,7 @@ import { query } from './db/pool.js';
 import authRoutes from './routes/auth.js';
 import guestRoutes from './routes/guest.js';
 import staffRoutes from './routes/staff.js';
+import historyRoutes from './routes/history.js';
 import housekeepingRoutes from './routes/housekeeping.js';
 import diningRoutes from './routes/dining.js';
 import billingRoutes from './routes/billing.js';
@@ -74,6 +75,7 @@ export function createApp() {
   app.use('/api/staff/vehicles', vehiclesRouter);
   app.use('/api/staff/facilities', facilitiesRouter);
   app.use('/api/staff/feedback', staffFeedback);
+  app.use('/api/staff/history', historyRoutes);
   app.use('/api/staff', staffRoutes);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 

@@ -4,8 +4,10 @@
 //     is lost while Google or the network is down.
 //  2. Deletes each guest's chat CHAT_KEEP_HOURS (default 24) after checkout.
 //     Chats are temporary; bills, tasks, orders and feedback are kept.
+//  3. Writes finished stays to each hotel's own Google Sheet (historySheet.js).
 import { query } from '../db/pool.js';
-import { appendRows, sheetsEnabled } from '../lib/googleSheets.js';
+import { appendRows, googleReady, sheetsEnabled } from '../lib/googleSheets.js';
+import { saveAllHistory } from './historySheet.js';
 
 const INTERVAL_MS = Number(process.env.RETENTION_CHECK_MS || 60_000);
 export const CHAT_KEEP_HOURS = Math.min(Math.max(Number(process.env.CHAT_KEEP_HOURS ?? 24), 1), 24 * 365);
@@ -66,6 +68,7 @@ export function startRetentionJob() {
     try {
       await backUpGuests().catch((err) => console.error('[backup]', err.message));
       await deleteOldChats().catch((err) => console.error('[chat cleanup]', err.message));
+      if (googleReady) await saveAllHistory().catch((err) => console.error('[history sheet]', err.message));
     } finally {
       running = false;
     }

@@ -15,6 +15,8 @@ import {
 import {
   addSampleFacilities, archiveFacility, FACILITY_BOOKING_STATUSES, FACILITY_KINDS, listFacilities, listFacilityBookings, saveFacility, setFacilityBookingStatus,
 } from '../lib/facilities.js';
+import { recordWork } from '../lib/history.js';
+import { rupees } from '../lib/billing.js';
 import { hhmm, hotelNow, isoDate } from '../lib/hoteltime.js';
 
 const id = z.coerce.number().int().positive();
@@ -35,7 +37,7 @@ tablesRouter.get('/bookings', async (req, res) => {
 // PATCH /api/staff/tables/bookings/:id  { status: seated|completed|cancelled|no_show|confirmed }
 tablesRouter.patch('/bookings/:id', async (req, res) => {
   const { status } = z.object({ status: z.enum(TABLE_BOOKING_STATUSES) }).parse(req.body);
-  res.json(await setTableBookingStatus(req.user.hotelId, id.parse(req.params.id), status));
+  res.json(await setTableBookingStatus(req.user.hotelId, id.parse(req.params.id), status, { staffId: req.user.id }));
 });
 
 // GET /api/staff/tables
@@ -47,23 +49,31 @@ const tableSchema = z.object({ name: z.string().trim().min(1).max(30), seats: z.
 
 // POST /api/staff/tables  { name, seats }
 tablesRouter.post('/', desk, async (req, res) => {
-  res.status(201).json(await addTable(req.user.hotelId, tableSchema.parse(req.body)));
+  const t = tableSchema.parse(req.body);
+  const added = await addTable(req.user.hotelId, t);
+  await recordWork(req, 'tables', 'Table added', `${t.name}, ${t.seats} seats`);
+  res.status(201).json(added);
 });
 
 // POST /api/staff/tables/sample  -> 10 starter tables (only when there are none)
 tablesRouter.post('/sample', desk, async (req, res) => {
-  res.status(201).json(await addSampleTables(req.user.hotelId));
+  const added = await addSampleTables(req.user.hotelId);
+  await recordWork(req, 'tables', 'Starter tables added');
+  res.status(201).json(added);
 });
 
 // PATCH /api/staff/tables/:id  { name?, seats?, active? }
 tablesRouter.patch('/:id', desk, async (req, res) => {
   const t = tableSchema.partial().extend({ active: z.boolean().optional() }).parse(req.body);
-  res.json(await updateTable(req.user.hotelId, id.parse(req.params.id), t));
+  const table = await updateTable(req.user.hotelId, id.parse(req.params.id), t);
+  await recordWork(req, 'tables', 'Table changed', `${table.name}, ${table.seats} seats${table.active ? '' : ', not in use'}`);
+  res.json(table);
 });
 
 // DELETE /api/staff/tables/:id
 tablesRouter.delete('/:id', desk, async (req, res) => {
-  await deleteTable(req.user.hotelId, id.parse(req.params.id));
+  const table = await deleteTable(req.user.hotelId, id.parse(req.params.id));
+  await recordWork(req, 'tables', 'Table deleted', table.name);
   res.status(204).end();
 });
 
@@ -80,7 +90,7 @@ vehiclesRouter.get('/bookings', async (req, res) => {
 // PATCH /api/staff/vehicles/bookings/:id  { status: completed|cancelled }
 vehiclesRouter.patch('/bookings/:id', async (req, res) => {
   const { status } = z.object({ status: z.enum(['completed', 'cancelled']) }).parse(req.body);
-  res.json(await setVehicleBookingStatus(req.user.hotelId, id.parse(req.params.id), status));
+  res.json(await setVehicleBookingStatus(req.user.hotelId, id.parse(req.params.id), status, { staffId: req.user.id }));
 });
 
 // GET /api/staff/vehicles
@@ -101,19 +111,26 @@ const vehicleSchema = z.object({
   note: z.string().trim().max(200).default(''),
 });
 
+const vehicleText = (v) => `${v.name || v.type}${v.plateNumber ? ` ${v.plateNumber}` : ''}, ${rupees(v.pricePaise)} per ${v.priceUnit}${v.available ? '' : ', not available'}`;
+
 // POST /api/staff/vehicles  { type, name, plateNumber, seats, driverName, driverPhone, pricePaise, priceUnit, available, note }
 vehiclesRouter.post('/', async (req, res) => {
-  res.status(201).json(await saveVehicle(req.user.hotelId, vehicleSchema.parse(req.body)));
+  const v = await saveVehicle(req.user.hotelId, vehicleSchema.parse(req.body));
+  await recordWork(req, 'vehicles', 'Vehicle added', vehicleText(v));
+  res.status(201).json(v);
 });
 
 // PUT /api/staff/vehicles/:id  (same fields)
 vehiclesRouter.put('/:id', async (req, res) => {
-  res.json(await saveVehicle(req.user.hotelId, vehicleSchema.parse(req.body), id.parse(req.params.id)));
+  const v = await saveVehicle(req.user.hotelId, vehicleSchema.parse(req.body), id.parse(req.params.id));
+  await recordWork(req, 'vehicles', 'Vehicle changed', vehicleText(v));
+  res.json(v);
 });
 
 // DELETE /api/staff/vehicles/:id  -> removed from the list (kept for old bills)
 vehiclesRouter.delete('/:id', async (req, res) => {
-  await archiveVehicle(req.user.hotelId, id.parse(req.params.id));
+  const v = await archiveVehicle(req.user.hotelId, id.parse(req.params.id));
+  await recordWork(req, 'vehicles', 'Vehicle removed', v.name || v.type);
   res.status(204).end();
 });
 
@@ -130,7 +147,7 @@ facilitiesRouter.get('/bookings', async (req, res) => {
 // PATCH /api/staff/facilities/bookings/:id  { status: arrived|completed|cancelled|no_show|confirmed }
 facilitiesRouter.patch('/bookings/:id', async (req, res) => {
   const { status } = z.object({ status: z.enum(FACILITY_BOOKING_STATUSES) }).parse(req.body);
-  res.json(await setFacilityBookingStatus(req.user.hotelId, id.parse(req.params.id), status));
+  res.json(await setFacilityBookingStatus(req.user.hotelId, id.parse(req.params.id), status, { staffId: req.user.id }));
 });
 
 // GET /api/staff/facilities
@@ -150,23 +167,32 @@ const facilitySchema = z.object({
   active: z.boolean().default(true),
 });
 
+const facilityText = (f) => `${f.name}, ${f.open} to ${f.close}, ${f.pricePaise ? `${rupees(f.pricePaise)} per person` : 'free'}, ${f.active ? 'open for booking' : 'switched off'}`;
+
 // POST /api/staff/facilities  { kind, name, note, open, close, minutes, capacity, pricePaise, active }
 facilitiesRouter.post('/', async (req, res) => {
-  res.status(201).json(await saveFacility(req.user.hotelId, facilitySchema.parse(req.body)));
+  const f = await saveFacility(req.user.hotelId, facilitySchema.parse(req.body));
+  await recordWork(req, 'facilities', 'Added', facilityText(f));
+  res.status(201).json(f);
 });
 
 // POST /api/staff/facilities/sample  -> a pool, a gym and a spa, switched off (only when there are none)
 facilitiesRouter.post('/sample', async (req, res) => {
-  res.status(201).json(await addSampleFacilities(req.user.hotelId));
+  const added = await addSampleFacilities(req.user.hotelId);
+  await recordWork(req, 'facilities', 'Pool, gym and spa added', 'switched off until you open them');
+  res.status(201).json(added);
 });
 
 // PUT /api/staff/facilities/:id  (same fields)
 facilitiesRouter.put('/:id', async (req, res) => {
-  res.json(await saveFacility(req.user.hotelId, facilitySchema.parse(req.body), id.parse(req.params.id)));
+  const f = await saveFacility(req.user.hotelId, facilitySchema.parse(req.body), id.parse(req.params.id));
+  await recordWork(req, 'facilities', 'Changed', facilityText(f));
+  res.json(f);
 });
 
 // DELETE /api/staff/facilities/:id  -> removed from the list (kept for old bills)
 facilitiesRouter.delete('/:id', async (req, res) => {
-  await archiveFacility(req.user.hotelId, id.parse(req.params.id));
+  const f = await archiveFacility(req.user.hotelId, id.parse(req.params.id));
+  await recordWork(req, 'facilities', 'Removed', f.name);
   res.status(204).end();
 });
