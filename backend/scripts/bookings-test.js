@@ -131,7 +131,10 @@ try {
   assert.equal(bill.balancePaise, bill.totalPaise - 50_000);
   step('advance paid before arrival lowers the balance');
 
-  // Guest pays the room-service order with UPI and sends the reference number.
+  assert.equal(bill.hotel.upiId, 'testhotel@okaxis');
+  assert.ok(bill.hotel.payeeName);
+
+  // Guest pays the room-service order with UPI. Phone apps up to 1.2.0 send the reference number.
   const utr1 = `4${RUN}01`.padEnd(12, '7').slice(0, 12);
   const submitted = nextEvent(desk, 'payment:submitted', (p) => p.stayId === created.stayId);
   bill = await ok('POST', '/api/guest/payments', { token: guest, body: { utr: utr1, chargeIds: [food.id] } });
@@ -141,7 +144,7 @@ try {
   assert.equal(item(bill, (i) => i.id === food.id).status, 'pending');
   assert.equal(bill.pendingPaise, food.totalPaise);
   assert.equal(bill.dueNowPaise, bill.balancePaise - food.totalPaise);
-  step('guest pays one item by UPI + UTR -> "pending"; front desk is alerted live');
+  step('older phone app: guest pays one item by UPI + UTR -> "pending"; front desk is alerted live');
 
   await fails(409, 'POST', '/api/guest/payments', { token: guest, body: { utr: '999988887777', chargeIds: [food.id] } }, /already paid|waiting/);
   await fails(409, 'POST', '/api/guest/payments', { token: guest, body: { utr: utr1 } }, /already used/);
@@ -162,18 +165,31 @@ try {
   step('a paid order can\'t be cancelled by the guest');
 
   // Guest pays everything else; the front desk can't find it and rejects it.
+  // Something is added while the guest is paying: it must not count as paid.
   const due = bill.dueNowPaise;
-  bill = await ok('POST', '/api/guest/payments', { token: guest, body: { utr: `5${RUN}02`.padEnd(12, '3').slice(0, 12) } });
+  const open = (await ok('GET', '/api/guest/bill', { token: guest })).items.filter((i) => !i.locked).map((i) => i.id);
+  bill = await ok('POST', `/api/staff/billing/stays/${created.stayId}/charges`, { token: admin, body: { kind: 'extra', description: 'Late extra', amountPaise: 5_000 } });
+  const lateExtra = item(bill, (i) => i.description === 'Late extra');
+  assert.equal(bill.dueNowPaise, due + lateExtra.totalPaise);
+  bill = await ok('POST', '/api/guest/payments', { token: guest, body: { chargeIds: open, whole: true } });
   assert.equal(bill.pendingPaise, due);
-  assert.equal(bill.dueNowPaise, 0);
+  assert.equal(bill.dueNowPaise, lateExtra.totalPaise);
+  assert.equal(item(bill, (i) => i.id === lateExtra.id).status, 'unpaid');
+  assert.equal(bill.payments.at(-1).utr, null);
+  await fails(409, 'POST', '/api/guest/payments', { token: guest, body: { chargeIds: open, whole: true } }, /already paid|waiting/);
+  step('"I have paid" needs no reference: covers exactly what the guest saw, once');
+  await ok('DELETE', `/api/staff/billing/charges/${lateExtra.id}`, { token: admin });
   const second = (await ok('GET', '/api/staff/billing/payments/pending', { token: admin })).find((p) => p.stayId === created.stayId);
+  assert.equal(second.utr, '');
+  assert.equal(second.amountPaise, due);
   bill = await ok('POST', `/api/staff/billing/payments/${second.id}/reject`, { token: admin, body: { note: 'Not in bank statement' } });
   assert.equal(bill.pendingPaise, 0);
   assert.equal(bill.dueNowPaise, due);
   assert.ok(bill.items.filter((i) => i.kind !== 'discount' && i.id !== food.id).every((i) => i.status === 'unpaid'));
   const rejected = (await ok('GET', '/api/guest/messages', { token: guest })).at(-1);
   assert.match(rejected.body, /couldn't find your payment/);
-  step('"pay everything" covers the rest; a rejected UTR puts the items back to unpaid and tells the guest');
+  assert.doesNotMatch(rejected.body, /null|undefined/);
+  step('"pay everything" covers the rest; a rejected payment puts the items back to unpaid and tells the guest');
 
   const laundry = item(bill, (i) => i.description === 'Laundry');
   bill = await ok('POST', `/api/staff/billing/stays/${created.stayId}/payments`, { token: admin, body: { method: 'cash', chargeIds: [laundry.id] } });

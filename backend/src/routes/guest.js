@@ -178,15 +178,16 @@ router.get('/bill', async (req, res) => {
   res.json(await getBill(req.user.hotelId, req.user.stayId));
 });
 
-// POST /api/guest/payments  { utr, chargeIds? }  -> "I paid with the hotel's UPI QR"
-// Without chargeIds it covers everything that is due.
+// POST /api/guest/payments  { chargeIds?, whole?, utr? }  -> "I have paid to the hotel's UPI ID"
+// Without chargeIds it covers everything that is due. The front desk checks and confirms it.
 router.post('/payments', async (req, res) => {
-  const { utr, chargeIds } = z.object({
-    utr: z.string().trim().min(1).max(60),
-    chargeIds: z.array(id).max(200).default([]),
+  const { utr, chargeIds, whole } = z.object({
+    utr: z.string().trim().max(60).default(''),
+    chargeIds: z.array(id).max(1000).default([]),
+    whole: z.boolean().default(false),
   }).parse(req.body);
   const { hotelId, stayId, roomNumber, name } = req.user;
-  await guestPayment({ hotelId, stayId, roomNumber, guestName: name, utr, chargeIds });
+  await guestPayment({ hotelId, stayId, roomNumber, guestName: name, utr, chargeIds, whole: whole && chargeIds.length > 0 });
   res.status(201).json(await getBill(hotelId, stayId));
 });
 

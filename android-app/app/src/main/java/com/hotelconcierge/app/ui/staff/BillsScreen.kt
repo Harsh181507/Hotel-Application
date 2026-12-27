@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
@@ -56,6 +58,7 @@ import com.hotelconcierge.app.data.BillChanged
 import com.hotelconcierge.app.data.BillItem
 import com.hotelconcierge.app.data.BillSummary
 import com.hotelconcierge.app.data.Live
+import com.hotelconcierge.app.data.PaymentInfo
 import com.hotelconcierge.app.data.PendingPayment
 import com.hotelconcierge.app.data.RoomBill
 import com.hotelconcierge.app.data.decode
@@ -78,6 +81,7 @@ import com.hotelconcierge.app.ui.common.SectionLabel
 import com.hotelconcierge.app.ui.common.SmallButton
 import com.hotelconcierge.app.ui.common.StatusPill
 import com.hotelconcierge.app.ui.common.Tone
+import com.hotelconcierge.app.ui.common.UpiQr
 import com.hotelconcierge.app.ui.dayLabel
 import com.hotelconcierge.app.ui.pct
 import com.hotelconcierge.app.ui.rupees
@@ -117,8 +121,8 @@ private fun PendingPaymentCard(p: PendingPayment, showRoom: Boolean = true, onDo
     HcCard(border = Color(0xFFE3C48F)) {
         Column(Modifier.background(HC.AmberSoft).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${rupees(p.amountPaise)} by UPI${if (showRoom) " · Room ${p.roomNumber}" else ""}", fontWeight = FontWeight.Bold)
-            Text("UPI ref ${p.utr}${if (showRoom) " · ${p.guestName}" else ""} · ${timeAgo(p.createdAt)}", style = MaterialTheme.typography.bodySmall)
-            Text("Check this reference in your bank / UPI app, then confirm.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+            Text("${if (showRoom) p.guestName else "The guest"} says they paid · ${timeAgo(p.createdAt)}${if (p.utr.isBlank()) "" else " · UPI ref ${p.utr}"}", style = MaterialTheme.typography.bodySmall)
+            Text("Check that ${rupees(p.amountPaise)} arrived in your UPI app or bank, then confirm.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                 SmallButton("Received", { decide(true) }, Icons.Outlined.Check, primary = true)
                 SmallButton("Not received", { rejecting = true }, Icons.Outlined.Close)
@@ -126,7 +130,7 @@ private fun PendingPaymentCard(p: PendingPayment, showRoom: Boolean = true, onDo
         }
     }
     if (rejecting) {
-        ConfirmDialog("Not received?", "${rupees(p.amountPaise)} with UPI ref ${p.utr} will be marked as not received, and the guest will be asked to check it.", "Not received", { decide(false) }, { rejecting = false })
+        ConfirmDialog("Not received?", "${rupees(p.amountPaise)} will be marked as not received, and the guest will be asked to check it.", "Not received", { decide(false) }, { rejecting = false })
     }
 }
 
@@ -300,13 +304,9 @@ private fun BillDetail(stayId: Int, onBack: () -> Unit) {
         }
         is BillDialog.Pay -> {
             val items = b.items.filter { it.id in d.chargeIds }
-            val amount = if (d.chargeIds.isEmpty()) b.dueNowPaise else items.sumOf { it.totalPaise }
-            PaymentDialog(amount, if (d.chargeIds.isEmpty()) "Everything still due on this bill." else items.joinToString(", ") { it.description }, onDismiss = { dialog = null }) { method, utr, note ->
-                val body = buildList<Pair<String, Any?>> {
-                    add("method" to method); add("chargeIds" to d.chargeIds); add("note" to note)
-                    if (utr.isNotBlank()) add("utr" to utr)
-                }
-                post("/api/staff/billing/stays/$stayId/payments", jsonOf(*body.toTypedArray()), "${rupees(amount)} received")
+            val amount = if (d.chargeIds.isEmpty()) b.dueNowPaise else minOf(items.sumOf { it.totalPaise }, b.dueNowPaise)
+            PaymentDialog(amount, if (d.chargeIds.isEmpty()) "Everything still due on this bill." else items.joinToString(", ") { it.description }, b, onDismiss = { dialog = null }) { method, note ->
+                post("/api/staff/billing/stays/$stayId/payments", jsonOf("method" to method, "chargeIds" to d.chargeIds, "note" to note), "${rupees(amount)} received")
             }
         }
         is BillDialog.Remove -> ConfirmDialog("Remove from the bill?", d.item.description, "Remove", {
@@ -374,24 +374,29 @@ private fun AdvanceDialog(onDismiss: () -> Unit, onSave: (amountPaise: Int, note
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PaymentDialog(amountPaise: Int, what: String, onDismiss: () -> Unit, onSave: (method: String, utr: String, note: String) -> Unit) {
+private fun PaymentDialog(amountPaise: Int, what: String, bill: RoomBill, onDismiss: () -> Unit, onSave: (method: String, note: String) -> Unit) {
     var method by remember { mutableStateOf("cash") }
-    var utr by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Take payment · ${rupees(amountPaise)}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(what, color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("cash", "upi", "card", "other").forEach { m -> HcChip(PAYMENT_METHOD.getValue(m), method == m, { method = m }) }
                 }
-                if (method == "upi") Field(utr, { utr = it.take(35) }, "UPI reference (optional)")
+                if (method == "upi") {
+                    if (bill.hotel.upiId.isBlank()) {
+                        Text("Add your UPI ID in Settings to show a QR with the exact amount here.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        UpiQr(PaymentInfo(upiId = bill.hotel.upiId, payeeName = bill.hotel.payeeName), amountPaise, "Room ${bill.stay.roomNumber} bill", Modifier.fillMaxWidth(), size = 200.dp)
+                    }
+                }
                 Field(note, { note = it.take(200) }, "Note (optional)")
             }
         },
-        confirmButton = { TextButton(enabled = amountPaise > 0, onClick = { onSave(method, utr.trim(), note.trim()) }) { Text("Received ${rupees(amountPaise)}") } },
+        confirmButton = { TextButton(enabled = amountPaise > 0, onClick = { onSave(method, note.trim()) }) { Text("Received ${rupees(amountPaise)}") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         containerColor = HC.Surface,
     )

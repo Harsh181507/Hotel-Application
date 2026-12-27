@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -66,7 +65,6 @@ import com.hotelconcierge.app.ui.common.BillItemRow
 import com.hotelconcierge.app.ui.common.BillTotals
 import com.hotelconcierge.app.ui.common.EmptyState
 import com.hotelconcierge.app.ui.common.ErrorText
-import com.hotelconcierge.app.ui.common.Field
 import com.hotelconcierge.app.ui.common.HcCard
 import com.hotelconcierge.app.ui.common.InfoText
 import com.hotelconcierge.app.ui.common.Loading
@@ -74,13 +72,15 @@ import com.hotelconcierge.app.ui.common.PaymentRow
 import com.hotelconcierge.app.ui.common.PrimaryButton
 import com.hotelconcierge.app.ui.common.SecondaryButton
 import com.hotelconcierge.app.ui.common.SectionLabel
+import com.hotelconcierge.app.ui.common.UpiQr
 import com.hotelconcierge.app.ui.rupees
 import com.hotelconcierge.app.ui.staff.rememberToast
 import com.hotelconcierge.app.ui.theme.HC
 import com.hotelconcierge.app.ui.upiUri
 import kotlinx.coroutines.launch
 
-private data class Paying(val amountPaise: Int, val chargeIds: List<Int>)
+/** [whole]: paying the full bill, so chargeIds are the items the guest saw. */
+private data class Paying(val amountPaise: Int, val chargeIds: List<Int>, val whole: Boolean = false)
 
 /** The guest's room bill: every item with Paid / Checking / Unpaid, and paying with the hotel's UPI QR. */
 @Composable
@@ -113,9 +113,9 @@ fun BillTab(session: Session.Guest, info: GuestInfo?) {
                     Text(if (settled) "All paid" else rupees(maxOf(0, b.balancePaise)), fontFamily = FontFamily.Serif, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (settled) "Thank you!" else "to pay", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                 }
-                if (b.dueNowPaise > 0 && canPay) PrimaryButton("Pay ${rupees(b.dueNowPaise)}", { paying = Paying(b.dueNowPaise, emptyList()) })
+                if (b.dueNowPaise > 0 && canPay) PrimaryButton("Pay ${rupees(b.dueNowPaise)}", { paying = Paying(b.dueNowPaise, b.items.filter { !it.locked }.map { it.id }, whole = true) })
             }
-            if (b.pendingPaise > 0) { Spacer(Modifier.height(10.dp)); InfoText("${rupees(b.pendingPaise)} sent. The front desk will confirm it shortly.") }
+            if (b.pendingPaise > 0) { Spacer(Modifier.height(10.dp)); InfoText("You told us you paid ${rupees(b.pendingPaise)}. The front desk is checking it.") }
             if (b.dueNowPaise > 0 && !canPay) Text("Please pay at the front desk before you check out.", color = HC.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
         if (b.items.isEmpty()) {
@@ -128,7 +128,7 @@ fun BillTab(session: Session.Guest, info: GuestInfo?) {
                             if (i > 0) HorizontalDivider(color = HC.Border)
                             BillItemRow(item) {
                                 if (item.status == "unpaid" && canPay && b.dueNowPaise > 0) {
-                                    TextButton(onClick = { paying = Paying(item.totalPaise, listOf(item.id)) }) { Text("Pay", color = HC.Maroon) }
+                                    TextButton(onClick = { paying = Paying(minOf(item.totalPaise, b.dueNowPaise), listOf(item.id)) }) { Text("Pay", color = HC.Maroon) }
                                 }
                             }
                         }
@@ -147,7 +147,7 @@ fun BillTab(session: Session.Guest, info: GuestInfo?) {
         PaySheet(session, payment!!, p, onClose = { paying = null }, onSent = { next ->
             bill = next
             paying = null
-            toast("Sent! The front desk will confirm your payment.")
+            toast("Thank you! The front desk will confirm your payment.")
         })
     }
 }
@@ -162,14 +162,13 @@ private fun PaySheet(
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val toast = rememberToast()
-    var utr by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun send() = scope.launch {
         busy = true
         error = null
-        runCatching { Api.post<RoomBill>("/api/guest/payments", jsonOf("utr" to utr, "chargeIds" to paying.chargeIds)) }
+        runCatching { Api.post<RoomBill>("/api/guest/payments", jsonOf("chargeIds" to paying.chargeIds, "whole" to paying.whole)) }
             .onSuccess(onSent)
             .onFailure { error = it.message; busy = false }
     }
@@ -180,9 +179,8 @@ private fun PaySheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Pay ${rupees(paying.amountPaise)}", style = MaterialTheme.typography.titleLarge)
-            Text("1. Pay ${rupees(paying.amountPaise)} with any UPI app (GPay, PhonePe, Paytm…).\n2. Copy the UPI reference number (UTR, usually 12 digits) from the receipt.\n3. Enter it below. The front desk checks it and marks your bill paid.", color = HC.Muted)
             if (payment.upiId.isNotBlank()) {
-                PrimaryButton("Pay with UPI app", {
+                PrimaryButton("Pay ${rupees(paying.amountPaise)} in my UPI app", {
                     val intent = Intent(Intent.ACTION_VIEW, upiUri(payment, paying.amountPaise, "Room ${session.roomNumber} bill"))
                     try {
                         context.startActivity(Intent.createChooser(intent, "Pay with"))
@@ -191,8 +189,11 @@ private fun PaySheet(
                     }
                 }, icon = Icons.Outlined.PhoneAndroid, modifier = Modifier.fillMaxWidth(), color = HC.Green)
             }
-            payment.qrImageId?.let { id ->
-                Text("Or scan this QR from another phone:", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+            if (payment.upiId.isNotBlank()) {
+                Text("or scan from another phone", color = HC.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+                UpiQr(payment, paying.amountPaise, "Room ${session.roomNumber} bill", Modifier.align(Alignment.CenterHorizontally))
+            } else payment.qrImageId?.let { id ->
+                Text("Scan this QR with any UPI app and enter ${rupees(paying.amountPaise)}:", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                 AsyncImage(
                     model = imageUrl(session.server, id), contentDescription = "UPI QR code of ${payment.payeeName}", contentScale = ContentScale.Fit,
                     modifier = Modifier.align(Alignment.CenterHorizontally).size(230.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
@@ -201,17 +202,19 @@ private fun PaySheet(
             }
             if (payment.upiId.isNotBlank()) {
                 Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    Text("UPI ID: "); Text(payment.upiId, fontWeight = FontWeight.Bold)
+                    Text(payment.upiId, fontWeight = FontWeight.Bold)
                     IconButton(onClick = { clipboard.setText(AnnotatedString(payment.upiId)); toast("UPI ID copied") }) { Icon(Icons.Outlined.ContentCopy, "Copy UPI ID", Modifier.size(18.dp)) }
                 }
             }
-            Field(
-                utr, { utr = it.filter(Char::isLetterOrDigit).take(35) }, "UPI reference number (UTR)",
-                placeholder = "e.g. 412345678901", keyboardType = KeyboardType.Number, onDone = { if (utr.length >= 6 && !busy) send() },
-            )
             ErrorText(error)
-            PrimaryButton("I have paid · send reference", { send() }, enabled = utr.length >= 6, loading = busy, modifier = Modifier.fillMaxWidth())
-            SecondaryButton("Cancel", onClose, modifier = Modifier.fillMaxWidth())
+            HorizontalDivider(color = HC.Border)
+            Text("Paid? Tap below so the front desk can check it and mark your bill paid.", style = MaterialTheme.typography.bodyMedium)
+            SecondaryButton(
+                if (busy) "Sending…" else "I have paid ${rupees(paying.amountPaise)}", { send() },
+                icon = Icons.Outlined.CheckCircle, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Paying by cash or card? Please pay at the front desk.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close", color = HC.Muted) }
         }
     }
 }

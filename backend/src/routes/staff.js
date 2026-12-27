@@ -380,7 +380,8 @@ const settingsSchema = z.object({
   escalate_after_minutes: z.number().int().min(1).max(240),
   finish_after_minutes: z.number().int().min(1).max(1440),
   require_inspection: z.boolean(),
-  // How guests pay: the hotel's UPI QR picture (uploaded like a menu photo) and/or UPI ID.
+  // How guests pay: the hotel's UPI ID (the app makes the QR with the exact amount). An uploaded
+  // QR picture is only used while there is no UPI ID.
   payment_qr_image_id: z.number().int().positive().nullable(),
   upi_id: z.string().trim().max(100).regex(/^$|^[\w.-]{2,256}@[a-zA-Z0-9.-]{2,64}$/, 'a UPI ID looks like hotelname@okaxis'),
   payee_name: z.string().trim().max(100),

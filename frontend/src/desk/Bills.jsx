@@ -8,6 +8,7 @@ import { ago, dayLabel, timeLabel } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
 import Field from '../components/Field.jsx';
+import UpiQr from '../components/UpiQr.jsx';
 import { BillTotals } from '../guest/GuestBill.jsx';
 
 const toPaise = (value) => Math.round(Number.parseFloat(value) * 100);
@@ -29,7 +30,7 @@ export default function Bills({ call, socket }) {
 function PendingPayment({ p, call, onDone, showRoom = true }) {
   const [busy, setBusy] = useState(false);
   const decide = async (confirm) => {
-    if (!confirm && !window.confirm(`Mark ${rupees(p.amountPaise)} (UPI ref ${p.utr}) as NOT received? The guest will be told to check it.`)) return;
+    if (!confirm && !window.confirm(`Mark ${rupees(p.amountPaise)} as NOT received? The guest will be told to check it.`)) return;
     setBusy(true);
     try {
       await call(`/api/staff/billing/payments/${p.id}/${confirm ? 'confirm' : 'reject'}`, { method: 'POST', body: {} });
@@ -44,8 +45,8 @@ function PendingPayment({ p, call, onDone, showRoom = true }) {
     <div className="pending-pay">
       <div>
         <strong>{rupees(p.amountPaise)} by UPI{showRoom ? ` · Room ${p.roomNumber}` : ''}</strong>
-        <span className="small">UPI ref <strong>{p.utr}</strong>{showRoom ? ` · ${p.guestName}` : ''} · {ago(p.createdAt)}</span>
-        <span className="muted small">Check this reference in your bank / UPI app, then confirm.</span>
+        <span className="small">{showRoom ? p.guestName : 'The guest'} says they paid · {ago(p.createdAt)}{p.utr ? ` · UPI ref ${p.utr}` : ''}</span>
+        <span className="muted small">Check that {rupees(p.amountPaise)} arrived in your UPI app or bank, then confirm.</span>
       </div>
       <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => decide(true)}><Check size={14} /> Received</button>
       <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => decide(false)}><X size={14} /> Not received</button>
@@ -322,18 +323,17 @@ function AdvanceModal({ call, stayId, onClose, onDone }) {
 
 function PaymentModal({ call, bill, chargeIds, onClose, onDone }) {
   const [method, setMethod] = useState('cash');
-  const [utr, setUtr] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const items = bill.items.filter((i) => chargeIds.includes(i.id));
-  const amount = chargeIds.length ? items.reduce((n, i) => n + i.totalPaise, 0) : bill.dueNowPaise;
+  const amount = chargeIds.length ? Math.min(items.reduce((n, i) => n + i.totalPaise, 0), bill.dueNowPaise) : bill.dueNowPaise;
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
       onDone(await call(`/api/staff/billing/stays/${bill.stay.id}/payments`, {
-        method: 'POST', body: { method, chargeIds, note, ...(utr && { utr }) },
+        method: 'POST', body: { method, chargeIds, note },
       }));
       toast(`${rupees(amount)} received`, 'success');
     } catch (err) {
@@ -352,11 +352,13 @@ function PaymentModal({ call, bill, chargeIds, onClose, onDone }) {
           ))}
         </div>
         {method === 'upi' && (
-          <Field label="UPI reference (optional)"><input className="input" value={utr} onChange={(e) => setUtr(e.target.value)} maxLength={35} /></Field>
+          bill.hotel.upiId
+            ? <UpiQr payment={bill.hotel} amount={amount} note={`Room ${bill.stay.roomNumber} bill`} />
+            : <p className="muted small">Add your UPI ID in Settings to show a QR with the exact amount here.</p>
         )}
         <Field label="Note (optional)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></Field>
         <button className="btn btn-primary btn-block btn-lg" disabled={busy || amount <= 0}>
-          {busy ? <span className="spinner spinner-light" /> : `Received ${rupees(amount)}`}
+          {busy ? <span className="spinner spinner-light" /> : `Received ${rupees(amount)}${method === 'other' ? '' : ` ${{ cash: 'in cash', upi: 'by UPI', card: 'by card' }[method]}`}`}
         </button>
       </form>
     </Modal>

@@ -129,3 +129,13 @@
   .bill-print .print-totals .grand { font-weight: 700; border-top: 1px solid #000; margin-top: 4px; padding-top: 4px; }
   .bill-print .stamp { display: inline-block; border: 2px solid #000; padding: 4px 12px; font-weight: 700; letter-spacing: 0.1em; margin-top: 12px; }
 }
+
+/* Paying with the QR made from the hotel's UPI ID */
+.pay-qr-wait { width: min(240px, 70vw); aspect-ratio: 1; display: grid; place-items: center; }
+.pay-or, .pay-cash { margin: 0; text-align: center; }
+.pay-or { font-size: 13px; color: var(--muted); }
+.pay-done { border-top: 1px solid var(--border); padding-top: 14px; }
+.pay-done p { margin: 0 0 10px; font-size: 14px; text-align: center; }
+.pay-try { margin-bottom: 14px; }
+.pay-try summary { cursor: pointer; font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+.pay-try p { text-align: center; }

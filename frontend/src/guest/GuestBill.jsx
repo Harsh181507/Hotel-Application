@@ -7,11 +7,12 @@ import { CHARGE_KIND, PAY_STATUS, PAYMENT_METHOD, upiLink } from '../lib/booking
 import { dayLabel, timeLabel } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
+import UpiQr from '../components/UpiQr.jsx';
 
 /** The guest's room bill: every item with Paid / Checking / Unpaid, and paying by UPI. */
 export default function GuestBill({ call, socket, info, active, roomNumber }) {
   const [bill, setBill] = useState(null);
-  const [paying, setPaying] = useState(null); // { amount, chargeIds }
+  const [paying, setPaying] = useState(null); // { amount, chargeIds, whole }
 
   const load = useCallback(() => call('/api/guest/bill').then(setBill).catch(() => {}), [call]);
   useEffect(() => { if (active) load(); }, [active, load]);
@@ -35,10 +36,10 @@ export default function GuestBill({ call, socket, info, active, roomNumber }) {
               <><Wallet size={22} /><div><strong>{rupees(Math.max(0, bill.balancePaise))}</strong><span>to pay</span></div></>
             )}
             {bill.dueNowPaise > 0 && canPay && (
-              <button className="btn btn-primary" onClick={() => setPaying({ amount: bill.dueNowPaise, chargeIds: [] })}>Pay {rupees(bill.dueNowPaise)}</button>
+              <button className="btn btn-primary" onClick={() => setPaying({ amount: bill.dueNowPaise, chargeIds: bill.items.filter((i) => !i.locked).map((i) => i.id), whole: true })}>Pay {rupees(bill.dueNowPaise)}</button>
             )}
           </div>
-          {bill.pendingPaise > 0 && <p className="alert alert-info">{rupees(bill.pendingPaise)} sent. The front desk will confirm it shortly.</p>}
+          {bill.pendingPaise > 0 && <p className="alert alert-info">You told us you paid {rupees(bill.pendingPaise)}. The front desk is checking it.</p>}
           {bill.dueNowPaise > 0 && !canPay && <p className="muted small">Please pay at the front desk before you check out.</p>}
         </div>
 
@@ -57,7 +58,7 @@ export default function GuestBill({ call, socket, info, active, roomNumber }) {
                   <strong>{rupees(i.totalPaise)}</strong>
                   {i.status && <span className={`status status-${PAY_STATUS[i.status].tone}`}>{PAY_STATUS[i.status].label}</span>}
                   {i.status === 'unpaid' && canPay && bill.dueNowPaise > 0 && (
-                    <button className="link-btn" onClick={() => setPaying({ amount: i.totalPaise, chargeIds: [i.id] })}>Pay</button>
+                    <button className="link-btn" onClick={() => setPaying({ amount: Math.min(i.totalPaise, bill.dueNowPaise), chargeIds: [i.id] })}>Pay</button>
                   )}
                 </div>
               </div>
@@ -90,9 +91,10 @@ export default function GuestBill({ call, socket, info, active, roomNumber }) {
           payment={payment}
           amount={paying.amount}
           chargeIds={paying.chargeIds}
+          whole={Boolean(paying.whole)}
           roomNumber={roomNumber}
           onClose={() => setPaying(null)}
-          onSent={(next) => { setBill(next); setPaying(null); toast('Sent! The front desk will confirm your payment.', 'success'); }}
+          onSent={(next) => { setBill(next); setPaying(null); toast('Thank you! The front desk will confirm your payment.', 'success'); }}
         />
       )}
     </div>
@@ -118,18 +120,17 @@ export function BillTotals({ bill }) {
   );
 }
 
-function PaySheet({ call, payment, amount, chargeIds, roomNumber, onClose, onSent }) {
-  const [utr, setUtr] = useState('');
+function PaySheet({ call, payment, amount, chargeIds, whole, roomNumber, onClose, onSent }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const onPhone = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  const note = `Room ${roomNumber} bill`;
 
-  const send = async (e) => {
-    e.preventDefault();
+  const send = async () => {
     setBusy(true);
     setError('');
     try {
-      onSent(await call('/api/guest/payments', { method: 'POST', body: { utr, chargeIds } }));
+      onSent(await call('/api/guest/payments', { method: 'POST', body: { chargeIds, whole } }));
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -142,15 +143,21 @@ function PaySheet({ call, payment, amount, chargeIds, roomNumber, onClose, onSen
 
   return (
     <Modal title={`Pay ${rupees(amount)}`} onClose={onClose}>
-      <form className="pay-sheet" onSubmit={send}>
-        <ol className="pay-steps">
-          <li>Scan this QR with any UPI app (GPay, PhonePe, Paytm…) and pay <strong>{rupees(amount)}</strong>.</li>
-          <li>Copy the <strong>UPI reference number</strong> (UTR, usually 12 digits) from the payment receipt.</li>
-          <li>Enter it below. The front desk checks it and marks your bill paid.</li>
-        </ol>
-        {payment.qrImageId && (
+      <div className="pay-sheet">
+        {payment.upiId && onPhone && (
+          <>
+            <a className="btn btn-primary btn-block btn-lg" href={upiLink(payment, amount, note)}>
+              <Smartphone size={18} /> Pay {rupees(amount)} in my UPI app
+            </a>
+            <p className="pay-or">or scan from another phone</p>
+          </>
+        )}
+        {payment.upiId ? (
+          <UpiQr payment={payment} amount={amount} note={note} />
+        ) : (
           <div className="pay-qr">
             <img src={imageUrl(payment.qrImageId)} alt={`UPI QR code of ${payment.payeeName}`} />
+            <span className="muted small">Scan with any UPI app and enter {rupees(amount)}</span>
             <a className="btn btn-ghost btn-sm" href={imageUrl(payment.qrImageId)} download={`pay-${payment.payeeName}.jpg`}>
               <Download size={14} /> Save QR (to pay from this phone)
             </a>
@@ -158,33 +165,19 @@ function PaySheet({ call, payment, amount, chargeIds, roomNumber, onClose, onSen
         )}
         {payment.upiId && (
           <div className="pay-upi">
-            <span>UPI ID: <strong>{payment.upiId}</strong></span>
+            <span>{payment.payeeName} · <strong>{payment.upiId}</strong></span>
             <button type="button" className="icon-btn" onClick={copyUpi} aria-label="Copy UPI ID"><Copy size={16} /></button>
           </div>
         )}
-        {payment.upiId && onPhone && (
-          <a className="btn btn-secondary btn-block" href={upiLink(payment, amount, `Room ${roomNumber} bill`)}>
-            <Smartphone size={16} /> Open UPI app
-          </a>
-        )}
-        <label className="field">
-          <span className="field-label">UPI reference number (UTR)</span>
-          <input
-            className="input input-code"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="e.g. 412345678901"
-            value={utr}
-            onChange={(e) => setUtr(e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(0, 35))}
-            required
-            minLength={6}
-          />
-        </label>
         {error && <p className="alert alert-error">{error}</p>}
-        <button className="btn btn-primary btn-block btn-lg" disabled={busy || utr.length < 6}>
-          {busy ? <span className="spinner spinner-light" /> : 'I have paid · send reference'}
-        </button>
-      </form>
+        <div className="pay-done">
+          <p>Paid? Tap below so the front desk can check it and mark your bill paid.</p>
+          <button className="btn btn-secondary btn-block btn-lg" disabled={busy} onClick={send}>
+            {busy ? <span className="spinner" /> : <><CheckCircle2 size={18} /> I have paid {rupees(amount)}</>}
+          </button>
+        </div>
+        <p className="muted small pay-cash">Paying by cash or card? Please pay at the front desk.</p>
+      </div>
     </Modal>
   );
 }

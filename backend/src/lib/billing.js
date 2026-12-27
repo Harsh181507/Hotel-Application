@@ -5,7 +5,7 @@
 //
 // A payment covers the charges linked to it. An item's status is:
 //   paid     linked to a confirmed payment (or the bill is fully covered, e.g. by an advance)
-//   pending  linked to a payment the guest sent (UTR) that the front desk hasn't checked yet
+//   pending  linked to a payment the guest says they made, that the front desk hasn't checked yet
 //   unpaid   otherwise
 import { query, transaction } from '../db/pool.js';
 import { broadcastMessage, saveMessage } from './chat.js';
@@ -55,7 +55,7 @@ export async function voidChargeFor(db, where, value) {
 async function loadBill(db, hotelId, stayId) {
   const { rows: [stay] } = await db.query(
     `SELECT s.id, s.guest_name, s.guest_login, s.active, s.checked_in_at, s.checked_out_at, r.number AS room_number,
-            h.name AS hotel_name, h.gstin
+            h.name AS hotel_name, h.gstin, h.upi_id, h.payee_name
        FROM stays s JOIN rooms r ON r.id = s.room_id JOIN hotels h ON h.id = s.hotel_id
       WHERE s.id = $1 AND s.hotel_id = $2`,
     [stayId, hotelId],
@@ -104,7 +104,7 @@ async function loadBill(db, hotelId, stayId) {
       id: stay.id, roomNumber: stay.room_number, guestName: stay.guest_name, guestLogin: stay.guest_login,
       active: stay.active, checkedInAt: stay.checked_in_at, checkedOutAt: stay.checked_out_at,
     },
-    hotel: { name: stay.hotel_name, gstin: stay.gstin },
+    hotel: { name: stay.hotel_name, gstin: stay.gstin, upiId: stay.upi_id, payeeName: stay.payee_name || stay.hotel_name },
     items: charges.map((c) => ({
       id: c.id,
       kind: c.kind,
@@ -182,7 +182,7 @@ export async function pendingPayments(hotelId) {
   );
   return rows.map((p) => ({
     id: p.id, stayId: p.stay_id, roomNumber: p.room_number, guestName: p.guest_name,
-    amountPaise: p.amount_paise, utr: p.utr, createdAt: p.created_at,
+    amountPaise: p.amount_paise, utr: p.utr ?? '', createdAt: p.created_at,
   }));
 }
 
@@ -266,18 +266,29 @@ async function insertPayment(db, { hotelId, stayId, amountPaise, method, utr, st
 
 export const normalizeUtr = (utr) => utr.replace(/[\s-]/g, '').toUpperCase();
 
+// What the chosen items cost to pay now. An advance isn't linked to items, so it is taken
+// off when the whole bill is paid, and one item never costs more than what is still due.
+const amountFor = (targets, dueNowPaise) => Math.min(targets.reduce((total, c) => total + c.total, 0), dueNowPaise);
+
 /**
- * The guest paid with the hotel's UPI QR and sends the UPI reference (UTR).
- * Covers the chosen items, or everything still due. Waits for the front desk to confirm.
+ * The guest paid to the hotel's UPI ID and says so. No reference number is needed: the front
+ * desk sees the amount and room, checks its UPI app or bank, and confirms (phone apps up to
+ * 1.2.0 still send a reference, which is kept).
+ * Covers the chosen items, or everything still due. With `whole`, chargeIds are the items the
+ * guest saw when paying the whole bill: anything added since then stays unpaid.
  */
-export async function guestPayment({ hotelId, stayId, roomNumber, guestName, utr, chargeIds = [] }) {
-  const ref = normalizeUtr(utr);
-  if (!/^[A-Z0-9]{6,35}$/.test(ref)) throw new HttpError(400, 'Please enter the UPI reference number (UTR) shown in your UPI app.');
+export async function guestPayment({ hotelId, stayId, roomNumber, guestName, utr = '', chargeIds = [], whole = false }) {
+  const ref = normalizeUtr(utr) || null;
+  if (ref && !/^[A-Z0-9]{6,35}$/.test(ref)) throw new HttpError(400, 'Please enter the UPI reference number (UTR) shown in your UPI app.');
 
   const payment = await transaction(async (db) => {
     const targets = await chargesToPay(db, stayId, chargeIds);
-    let amount = targets.reduce((total, c) => total + c.total, 0);
-    if (!chargeIds.length) amount = Math.min(amount, (await loadBill(db, hotelId, stayId)).dueNowPaise);
+    let { dueNowPaise } = await loadBill(db, hotelId, stayId);
+    if (whole) {
+      const added = (await chargesToPay(db, stayId, [])).filter((c) => !targets.some((t) => t.id === c.id));
+      dueNowPaise -= added.reduce((total, c) => total + c.total, 0);
+    }
+    const amount = amountFor(targets, dueNowPaise);
     if (amount <= 0) throw new HttpError(409, 'Nothing is due on your bill right now.');
     return insertPayment(db, {
       hotelId, stayId, amountPaise: amount, method: 'upi', utr: ref, status: 'pending', note: '',
@@ -285,10 +296,10 @@ export async function guestPayment({ hotelId, stayId, roomNumber, guestName, utr
     });
   });
 
-  await tellGuest(hotelId, stayId, `Payment of ${rupees(payment.amount_paise)} sent (UPI ref ${ref}). The front desk will confirm it shortly.`);
+  await tellGuest(hotelId, stayId, `Payment of ${rupees(payment.amount_paise)} by UPI${ref ? ` (ref ${ref})` : ''}: thank you. The front desk will check it and confirm shortly.`);
   billChanged(hotelId, stayId);
   emitToStaff(hotelId, 'payment:submitted', {
-    id: payment.id, stayId, roomNumber, guestName, amountPaise: payment.amount_paise, utr: ref, createdAt: payment.created_at,
+    id: payment.id, stayId, roomNumber, guestName, amountPaise: payment.amount_paise, utr: ref ?? '', createdAt: payment.created_at,
   });
   return payment;
 }
@@ -300,8 +311,7 @@ export async function staffPayment({ hotelId, stayId, staffId, method, chargeIds
   const payment = await transaction(async (db) => {
     const targets = await chargesToPay(db, stayId, chargeIds); // locks the bill's charges first
     const bill = await loadBill(db, hotelId, stayId);
-    let amount = targets.reduce((total, c) => total + c.total, 0);
-    if (!chargeIds.length) amount = Math.min(amount, bill.dueNowPaise);
+    const amount = amountFor(targets, bill.dueNowPaise);
     if (amount <= 0) {
       throw new HttpError(409, bill.pendingPaise ? 'The rest is waiting for you to check the guest\'s UPI payment.' : 'Nothing is due on this bill.');
     }
@@ -337,7 +347,7 @@ export async function decidePayment({ hotelId, paymentId, staffId, confirm, note
   if (payment.from_guest) {
     await tellGuest(hotelId, payment.stay_id, confirm
       ? `Payment of ${rupees(payment.amount_paise)} confirmed. Thank you!`
-      : `We couldn't find your payment of ${rupees(payment.amount_paise)} (UPI ref ${payment.utr}). Please check the reference number or contact the front desk.`);
+      : `We couldn't find your payment of ${rupees(payment.amount_paise)} ${payment.utr ? ` (UPI ref ${payment.utr})` : ''} yet. Please check in your UPI app that it went through, or contact the front desk.`);
   }
   billChanged(hotelId, payment.stay_id);
   return payment;

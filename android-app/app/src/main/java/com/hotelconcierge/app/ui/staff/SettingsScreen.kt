@@ -190,31 +190,34 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel("Payments")
                     Text(
-                        "Guests see your UPI QR on their bill, pay with any UPI app and send you the UPI reference (UTR). You confirm it in Bills. Money goes straight to your account; no fees.",
+                        "Type your UPI ID and the app makes the QR with the exact bill amount. Guests scan it or open their UPI app with one tap. You confirm the money in Bills, where you also record cash and card. It goes straight to your account; no fees.",
                         color = HC.Muted, style = MaterialTheme.typography.bodySmall,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val id = qrId
-                        if (id != null) {
-                            AsyncImage(
-                                imageUrl(server, id), "Your UPI QR code",
-                                Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White), contentScale = ContentScale.Fit,
-                            )
-                        } else {
-                            Icon(Icons.Outlined.AddAPhoto, null, Modifier.size(48.dp), tint = HC.Muted)
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SecondaryButton(
-                                if (uploading) "Uploading…" else if (id == null) "Upload UPI QR" else "Change QR",
-                                { pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                icon = Icons.Outlined.AddAPhoto, enabled = !uploading,
-                            )
-                            if (id != null) SecondaryButton("Remove", { qrId = null }, icon = Icons.Outlined.Delete)
+                    Field(upiId, { upiId = it.trim().take(100) }, "UPI ID", placeholder = "hotelname@okaxis", supporting = "You can find it in GPay, PhonePe or Paytm under your profile.")
+                    Field(payee, { payee = it.take(100) }, "Name on the account", placeholder = name)
+                    if (upiId.isBlank()) {
+                        Text("No UPI ID? You can upload a QR picture instead. Guests then type the amount themselves.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val id = qrId
+                            if (id != null) {
+                                AsyncImage(
+                                    imageUrl(server, id), "Your UPI QR code",
+                                    Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White), contentScale = ContentScale.Fit,
+                                )
+                            } else {
+                                Icon(Icons.Outlined.AddAPhoto, null, Modifier.size(48.dp), tint = HC.Muted)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SecondaryButton(
+                                    if (uploading) "Uploading…" else if (id == null) "Upload UPI QR" else "Change QR",
+                                    { pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    icon = Icons.Outlined.AddAPhoto, enabled = !uploading,
+                                )
+                                if (id != null) SecondaryButton("Remove", { qrId = null }, icon = Icons.Outlined.Delete)
+                            }
                         }
                     }
-                    Field(upiId, { upiId = it.trim().take(100) }, "UPI ID (optional)", placeholder = "hotelname@okaxis", supporting = "Lets guests open their UPI app with the amount filled in.")
-                    Field(payee, { payee = it.take(100) }, "Name on the account", placeholder = name)
                     Field(gstin, { gstin = it.uppercase().filter(Char::isLetterOrDigit).take(15) }, "GSTIN (printed on bills, optional)")
                     Text("GST added to the bill (%)", style = MaterialTheme.typography.labelMedium, color = HC.Muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

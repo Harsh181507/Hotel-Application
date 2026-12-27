@@ -306,8 +306,8 @@ SELECT o.hotel_id, o.stay_id, 'room_service', 'Room service #' || o.id, o.total_
  WHERE NOT EXISTS (SELECT 1 FROM charges c WHERE c.order_id = o.id);
 
 -- Money received. A payment covers the charges linked to it (payment_charges); an
--- advance has no links and simply lowers the balance. Guests send the UPI reference
--- (UTR) of their payment; the front desk confirms or rejects it.
+-- advance has no links and simply lowers the balance. A guest who paid by UPI
+-- taps "I have paid"; the front desk confirms or rejects it. utr (the UPI reference) is optional.
 CREATE TABLE IF NOT EXISTS payments (
   id            SERIAL PRIMARY KEY,
   hotel_id      INT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,

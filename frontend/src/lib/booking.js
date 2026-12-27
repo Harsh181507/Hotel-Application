@@ -113,8 +113,6 @@ export const CHARGE_KIND = {
 
 export const PAYMENT_METHOD = { upi: 'UPI', cash: 'Cash', card: 'Card', advance: 'Advance', other: 'Other' };
 
-/** upi://pay link: opens the guest's UPI app with the amount filled in (phones only). */
-export function upiLink({ upiId, payeeName }, amountPaise, note) {
-  const params = new URLSearchParams({ pa: upiId, pn: payeeName, am: (amountPaise / 100).toFixed(2), cu: 'INR', tn: note });
-  return `upi://pay?${params}`;
-}
+/** upi://pay link: opens the guest's UPI app with the amount filled in. Also what the QR holds. */
+export const upiLink = ({ upiId, payeeName }, amountPaise, note) =>
+  `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${(amountPaise / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;

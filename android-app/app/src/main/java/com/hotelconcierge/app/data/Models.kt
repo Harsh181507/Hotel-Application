@@ -243,7 +243,7 @@ data class BillStay(
 )
 
 @Serializable
-data class BillHotel(val name: String = "", val gstin: String = "")
+data class BillHotel(val name: String = "", val gstin: String = "", val upiId: String = "", val payeeName: String = "")
 
 @Serializable
 data class BillItem(

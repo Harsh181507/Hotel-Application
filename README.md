@@ -14,7 +14,8 @@ Hotel guest app + staff app:
 - **Vehicle booking**: the hotel lists its cars/bikes with driver and price; guests book a time slot, taken slots show as booked.
 - **Swimming pool, gym and spa**: the hotel sets hours, slot length, how many guests fit and a price (or free); guests book a slot and any price goes on the room bill.
 - **Final room bill**: room service, restaurant, vehicles, extras, GST, discount and advance, each item Paid / Unpaid.
-  Guests pay with the hotel's own UPI QR and send the UTR; the front desk confirms it (no payment fees). Printable at check-out.
+  The hotel types its UPI ID once; the app makes a QR with the exact amount and a button that opens the guest's UPI app.
+  The guest taps "I have paid", the front desk confirms the money arrived, or records cash or card (no payment fees). Printable at check-out.
 - **Android app** (native Kotlin) for guests and staff: a built-in QR scanner for guests, and real
   notifications for staff even while the phone is in a pocket.
 
@@ -87,7 +88,7 @@ See **[DEPLOY.md](DEPLOY.md)** for step-by-step Render instructions.
 |--|--|
 | `npm test` | Logins, check-in, chat both ways, requests, check-out (11 checks) |
 | `npm run test:features` | Autopilot, department tasks and permissions, late alerts step by step, ordering, housekeeping (21 checks) |
-| `npm run test:bookings` | Room bill with GST/discount/advance, UPI payments, table, vehicle and pool/gym/spa booking (30 checks) |
+| `npm run test:bookings` | Room bill with GST/discount/advance, UPI payments, table, vehicle and pool/gym/spa booking (31 checks) |
 | `npm run test:matcher` | The autopilot understands 31 real-style guest messages (English, Hinglish, Hindi, typos) |
 | `npm run test:load` | 50 guests chatting at the same time: speed, nothing lost, privacy between guests |
 

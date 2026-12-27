@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import QRCode from 'qrcode';
+import { qrImage } from '../lib/qr.js';
 import { Plus, UserPlus, KeyRound, QrCode, LogOut, Copy, Download, BellOff, Receipt } from 'lucide-react';
 import { useSocketEvents } from '../lib/useSocket.js';
 import { HK_STATUS } from '../lib/requestTypes.js';
@@ -246,7 +246,7 @@ function QrModal({ room, onClose }) {
   const [image, setImage] = useState('');
 
   useEffect(() => {
-    QRCode.toDataURL(room.link, { width: 640, margin: 1, color: { dark: '#1f1a16', light: '#ffffff' } })
+    qrImage(room.link, { width: 640, margin: 1, color: { dark: '#1f1a16', light: '#ffffff' } })
       .then(setImage)
       .catch(() => toast('Could not create the QR image', 'error'));
   }, [room.link]);
@@ -312,7 +312,7 @@ function AddRoomModal({ call, onClose, onDone }) {
 function FeedbackModal({ info, onClose }) {
   const [image, setImage] = useState('');
   useEffect(() => {
-    QRCode.toDataURL(info.link, { width: 520, margin: 1, color: { dark: '#1f1a16', light: '#ffffff' } }).then(setImage).catch(() => {});
+    qrImage(info.link, { width: 520, margin: 1, color: { dark: '#1f1a16', light: '#ffffff' } }).then(setImage).catch(() => {});
   }, [info.link]);
   const copy = async () => {
     try { await navigator.clipboard.writeText(info.link); toast('Link copied. Send it to the guest on WhatsApp or SMS.'); } catch { toast('Could not copy'); }

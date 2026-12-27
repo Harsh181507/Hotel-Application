@@ -216,7 +216,7 @@ function DeskShell({ session, logout }) {
     },
     'payment:submitted': (p) => {
       scheduleReload('payments');
-      if (desk) staffAlert(`UPI payment · Room ${p.roomNumber}`, `${rupees(p.amountPaise)}, ref ${p.utr}. Please check and confirm in Bills.`);
+      if (desk) staffAlert(`UPI payment · Room ${p.roomNumber}`, `${p.guestName} says they paid ${rupees(p.amountPaise)}. Check your UPI app and confirm in Bills.`);
     },
     'bill:updated': () => scheduleReload('payments'),
     'feedback:new': (f) => {

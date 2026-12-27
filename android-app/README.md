@@ -6,7 +6,7 @@ It talks to the same server as the website (`../backend`).
 - **Guests:** tap *I'm a guest* → the app's own **QR scanner** reads the code in the room (works offline, Google's
   on-device reader) → Guest ID + access code → **Answers**, **Order** (in-room dining with live tracking and
   bill), **Book** (restaurant table, vehicle, swimming pool, gym or spa), **Bill** (every item Paid / Unpaid; pay with the hotel's UPI QR
-  or straight from a UPI app, then send the UTR), **Desk** chat, room cleaning / Do-not-disturb.
+  or straight from a UPI app, then tap "I have paid"), **Desk** chat, room cleaning / Do-not-disturb.
 - **Staff:** tap *Hotel staff* → log in. Each role gets its own tabs:
 
   | Role | Tabs |

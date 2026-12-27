@@ -125,7 +125,7 @@ class OnDutyService : Service() {
             }
             "payment:submitted" -> {
                 val p = event.decode<com.hotelconcierge.app.data.PendingPayment>() ?: return
-                if (session.isDesk) alert("UPI payment · Room ${p.roomNumber}", "${com.hotelconcierge.app.ui.rupees(p.amountPaise)}, ref ${p.utr}. Check it and confirm in Bills.")
+                if (session.isDesk) alert("UPI payment · Room ${p.roomNumber}", "${p.guestName} says they paid ${com.hotelconcierge.app.ui.rupees(p.amountPaise)}. Check your UPI app and confirm in Bills.")
             }
             "table:booked" -> {
                 val t = event.decode<com.hotelconcierge.app.data.TableBooking>() ?: return
