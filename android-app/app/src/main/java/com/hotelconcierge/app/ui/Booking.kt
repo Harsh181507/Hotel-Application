@@ -1,6 +1,10 @@
 package com.hotelconcierge.app.ui
 
 import android.net.Uri
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Pool
+import androidx.compose.material.icons.outlined.Spa
 import com.hotelconcierge.app.data.PaymentInfo
 import com.hotelconcierge.app.data.Vehicle
 import com.hotelconcierge.app.ui.common.Tone
@@ -85,6 +89,26 @@ val VEHICLE_STATUS = mapOf(
     "cancelled" to ("Cancelled" to Tone.Grey),
 )
 
+/** What guests can book by the slot. */
+val FACILITY_KIND = linkedMapOf(
+    "pool" to ("Pool" to Icons.Outlined.Pool),
+    "gym" to ("Gym" to Icons.Outlined.FitnessCenter),
+    "spa" to ("Spa" to Icons.Outlined.Spa),
+)
+
+val FACILITY_STATUS = mapOf(
+    "confirmed" to ("Confirmed" to Tone.Green),
+    "arrived" to ("Arrived" to Tone.Blue),
+    "completed" to ("Completed" to Tone.Grey),
+    "cancelled" to ("Cancelled" to Tone.Grey),
+    "no_show" to ("No-show" to Tone.Red),
+)
+
+/** 60 -> "1 hour slots", 90 -> "90 min slots" */
+fun slotLabel(minutes: Int): String = if (minutes % 60 == 0) "${minutes / 60} hour slots" else "$minutes min slots"
+
+fun peopleLabel(n: Int): String = "$n ${if (n == 1) "person" else "people"}"
+
 val PAY_STATUS = mapOf(
     "paid" to ("Paid" to Tone.Green),
     "pending" to ("Checking" to Tone.Amber),
@@ -95,6 +119,7 @@ val CHARGE_KIND = mapOf(
     "room_service" to "Room service",
     "restaurant" to "Restaurant",
     "vehicle" to "Vehicle",
+    "facility" to "Pool, gym & spa",
     "extra" to "Extra",
     "discount" to "Discount",
 )

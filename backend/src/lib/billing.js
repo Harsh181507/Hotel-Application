@@ -1,4 +1,4 @@
-// The room bill: everything a stay is charged for (room service, restaurant, vehicles,
+// The room bill: everything a stay is charged for (room service, restaurant, vehicles, pool/gym/spa,
 // extras, discounts) and the money received (UPI, cash, card, advance).
 // Money is always in paise (₹1 = 100). Amounts are stored before tax; each charge keeps
 // the tax rate it was made with, so changing the rates never alters an existing bill.
@@ -14,23 +14,23 @@ import { HttpError, notFound } from './errors.js';
 
 export const STAFF_CHARGE_KINDS = ['restaurant', 'extra', 'discount'];
 export const PAYMENT_METHODS = ['upi', 'cash', 'card', 'other'];
-const TAX_RATE = { room_service: 'tax_food_pct', restaurant: 'tax_food_pct', vehicle: 'tax_vehicle_pct', extra: 'tax_other_pct' };
+const TAX_RATE = { room_service: 'tax_food_pct', restaurant: 'tax_food_pct', vehicle: 'tax_vehicle_pct', facility: 'tax_other_pct', extra: 'tax_other_pct' };
 const METHOD_LABEL = { upi: 'UPI', cash: 'cash', card: 'card', advance: 'advance', other: 'other' };
 
 export const rupees = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const taxOf = (amount, pct) => Math.round((amount * Number(pct)) / 100);
 
 /** Adds a bill line. Pass `db` (a transaction client) when it's part of a bigger change. */
-export async function addCharge({ db = { query }, hotelId, stayId, kind, description, amountPaise, orderId = null, vehicleBookingId = null, staffId = null }) {
+export async function addCharge({ db = { query }, hotelId, stayId, kind, description, amountPaise, orderId = null, vehicleBookingId = null, facilityBookingId = null, staffId = null }) {
   let pct = 0;
   if (TAX_RATE[kind]) {
     const { rows: [hotel] } = await db.query(`SELECT ${TAX_RATE[kind]} AS pct FROM hotels WHERE id = $1`, [hotelId]);
     pct = Number(hotel?.pct ?? 0);
   }
   const { rows: [charge] } = await db.query(
-    `INSERT INTO charges (hotel_id, stay_id, kind, description, amount_paise, tax_pct, tax_paise, order_id, vehicle_booking_id, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-    [hotelId, stayId, kind, description, amountPaise, pct, taxOf(amountPaise, pct), orderId, vehicleBookingId, staffId],
+    `INSERT INTO charges (hotel_id, stay_id, kind, description, amount_paise, tax_pct, tax_paise, order_id, vehicle_booking_id, facility_booking_id, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [hotelId, stayId, kind, description, amountPaise, pct, taxOf(amountPaise, pct), orderId, vehicleBookingId, facilityBookingId, staffId],
   );
   return charge;
 }
@@ -45,7 +45,7 @@ export async function chargeHasPayment(db, where, value) {
   return Boolean(row);
 }
 
-/** Removes a room-service order or vehicle booking from the bill (when it's cancelled). */
+/** Removes a room-service order, vehicle or pool/gym/spa booking from the bill (when it's cancelled). */
 export async function voidChargeFor(db, where, value) {
   await db.query(`UPDATE charges SET voided_at = now() WHERE ${where} = $1 AND voided_at IS NULL`, [value]);
 }
@@ -63,7 +63,7 @@ async function loadBill(db, hotelId, stayId) {
   if (!stay) throw notFound('Bill not found');
 
   const { rows: charges } = await db.query(
-    `SELECT c.id, c.kind, c.description, c.amount_paise, c.tax_pct, c.tax_paise, c.order_id, c.vehicle_booking_id, c.created_at,
+    `SELECT c.id, c.kind, c.description, c.amount_paise, c.tax_pct, c.tax_paise, c.order_id, c.vehicle_booking_id, c.facility_booking_id, c.created_at,
             (SELECT p.status FROM payment_charges pc JOIN payments p ON p.id = pc.payment_id
               WHERE pc.charge_id = c.id AND p.status <> 'rejected'
               ORDER BY (p.status = 'confirmed') DESC LIMIT 1) AS pay_status
@@ -115,6 +115,7 @@ async function loadBill(db, hotelId, stayId) {
       totalPaise: c.amount_paise + c.tax_paise,
       orderId: c.order_id,
       vehicleBookingId: c.vehicle_booking_id,
+      facilityBookingId: c.facility_booking_id,
       createdAt: c.created_at,
       // A payment covers it (or is waiting to be checked): it can't be removed from the bill.
       locked: Boolean(c.pay_status),

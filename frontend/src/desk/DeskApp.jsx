@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import {
   Inbox as InboxIcon, BedDouble, ClipboardList, BookOpen, LogOut, LogIn, ChefHat, Sparkles, UtensilsCrossed,
-  Users, Settings as SettingsIcon, BellRing, Receipt, Armchair, Car, Star,
+  Users, Settings as SettingsIcon, BellRing, Receipt, Armchair, Car, Star, Waves,
 } from 'lucide-react';
 import { api, createClient } from '../lib/api.js';
 import { useSession } from '../lib/session.js';
@@ -23,6 +23,7 @@ import Settings from './Settings.jsx';
 import Bills from './Bills.jsx';
 import TableBookings, { alertTableBooked } from './TableBookings.jsx';
 import Vehicles from './Vehicles.jsx';
+import Facilities, { alertFacilityBooked } from './Facilities.jsx';
 import RenewalBanner from './RenewalBanner.jsx';
 import { toast } from '../lib/toast.js';
 import { rupees } from '../lib/money.js';
@@ -90,6 +91,7 @@ const PAGES = {
   bills: { label: 'Bills', Icon: Receipt, roles: ['admin', 'reception'] },
   tables: { label: 'Tables', Icon: Armchair, roles: ['admin', 'reception', 'kitchen'] },
   vehicles: { label: 'Vehicles', Icon: Car, roles: ['admin', 'reception'] },
+  facilities: { label: 'Pool & spa', Icon: Waves, roles: ['admin', 'reception'] },
   menu: { label: 'Menu', Icon: UtensilsCrossed, roles: ['admin', 'reception', 'kitchen'] },
   answers: { label: 'Answers', Icon: BookOpen, roles: ['admin', 'reception'] },
   feedback: { label: 'Feedback', Icon: Star, roles: ['admin', 'reception'] },
@@ -223,6 +225,7 @@ function DeskShell({ session, logout }) {
     'vehicle:booked': (v) => {
       if (desk) staffAlert(`Vehicle booked · Room ${v.roomNumber}`, `${v.vehicle.name || v.vehicle.type}, ${rangeLabel(v.startLocal, v.endLocal)}`);
     },
+    'facility:booked': (b) => { if (desk) alertFacilityBooked(b); },
     'room:updated': (r) => {
       scheduleReload('rooms');
       if (role === 'housekeeping' && r.hk_assigned_to === staff.id && r.hk_status === 'dirty' && r.hk_priority) {
@@ -295,6 +298,7 @@ function DeskShell({ session, logout }) {
           {can('bills') && <Route path="bills/*" element={<Bills call={call} socket={socket} />} />}
           {can('tables') && <Route path="tables" element={<TableBookings call={call} socket={socket} canManage={desk} />} />}
           {can('vehicles') && <Route path="vehicles" element={<Vehicles call={call} socket={socket} />} />}
+          {can('facilities') && <Route path="facilities" element={<Facilities call={call} socket={socket} />} />}
           {can('menu') && <Route path="menu" element={<MenuEditor call={call} role={role} />} />}
           {can('answers') && <Route path="answers" element={<FaqEditor call={call} />} />}
           {can('feedback') && <Route path="feedback" element={<FeedbackPage call={call} socket={socket} />} />}

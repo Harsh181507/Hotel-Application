@@ -43,7 +43,7 @@ export default function GuestBill({ call, socket, info, active, roomNumber }) {
         </div>
 
         {!bill.items.length ? (
-          <div className="empty-card"><Receipt size={22} /><p>Nothing on your bill yet. Room service, restaurant bills and vehicle bookings will show here.</p></div>
+          <div className="empty-card"><Receipt size={22} /><p>Nothing on your bill yet. Room service, restaurant bills and bookings will show here.</p></div>
         ) : (
           <div className="bill-items">
             {bill.items.map((i) => (

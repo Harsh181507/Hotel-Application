@@ -4,39 +4,45 @@ import { rupees } from '../lib/money.js';
 import { useSocketEvents } from '../lib/useSocket.js';
 import {
   addDays, addMinutesLocal, dayChip, dayLong, HALF_HOURS, localMinutes, PRICE_UNIT, rangeLabel, TABLE_STATUS, time12,
-  VEHICLE_DURATIONS, VEHICLE_STATUS, vehiclePrice,
+  FACILITY_KIND, VEHICLE_DURATIONS, VEHICLE_STATUS, vehiclePrice,
 } from '../lib/booking.js';
 import { toast } from '../lib/toast.js';
+import FacilityBooking from './FacilityBooking.jsx';
 
 const DAYS_SHOWN = 7;
 
-/** Guests book a restaurant table or one of the hotel's vehicles. */
+/** Guests book a restaurant table, a vehicle, or a pool, gym or spa slot (the ones this hotel has). */
 export default function GuestBook({ call, socket, info, active }) {
   const [kind, setKind] = useState('table');
   if (!info) return <div className="chat-empty"><span className="spinner" /></div>;
+  const kinds = [
+    ['table', 'Table', Armchair], ['vehicle', 'Vehicle', Car],
+    ...Object.entries(FACILITY_KIND).filter(([k]) => info.facilities?.includes(k)).map(([k, v]) => [k, v.label, v.Icon]),
+  ];
   return (
     <div className="menu-screen">
       <div className="menu-scroll">
         <div className="menu-hero">
           <h1>Book</h1>
-          <div className="segmented" role="tablist">
-            <button role="tab" aria-selected={kind === 'table'} className={kind === 'table' ? 'on' : ''} onClick={() => setKind('table')}>
-              <Armchair size={16} /> Restaurant table
-            </button>
-            <button role="tab" aria-selected={kind === 'vehicle'} className={kind === 'vehicle' ? 'on' : ''} onClick={() => setKind('vehicle')}>
-              <Car size={16} /> Vehicle
-            </button>
+          <div className="segmented book-kinds" role="tablist">
+            {kinds.map(([key, label, Icon]) => (
+              <button key={key} role="tab" aria-selected={kind === key} className={kind === key ? 'on' : ''} onClick={() => setKind(key)}>
+                <Icon size={16} /> {label}
+              </button>
+            ))}
           </div>
         </div>
         {kind === 'table'
           ? <TableBooking call={call} socket={socket} info={info} active={active} />
-          : <VehicleBooking call={call} socket={socket} info={info} active={active} />}
+          : kind === 'vehicle'
+            ? <VehicleBooking call={call} socket={socket} info={info} active={active} />
+            : <FacilityBooking key={kind} kind={kind} call={call} socket={socket} info={info} active={active} />}
       </div>
     </div>
   );
 }
 
-function DayChips({ today, value, onChange }) {
+export function DayChips({ today, value, onChange }) {
   return (
     <div className="chips">
       {Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i)).map((d) => (

@@ -2,6 +2,8 @@
 // sends hotel-local text like "2026-10-14" and "2026-10-14 19:30", so nothing here
 // depends on the time zone of the phone or computer.
 
+import { Dumbbell, Flower2, Waves } from 'lucide-react';
+
 export const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 const dayFmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
@@ -76,6 +78,24 @@ export const VEHICLE_STATUS = {
   cancelled: { label: 'Cancelled', tone: 'grey' },
 };
 
+/** What guests can book by the slot. */
+export const FACILITY_KIND = {
+  pool: { label: 'Pool', Icon: Waves },
+  gym: { label: 'Gym', Icon: Dumbbell },
+  spa: { label: 'Spa', Icon: Flower2 },
+};
+
+export const FACILITY_STATUS = {
+  confirmed: { label: 'Confirmed', tone: 'green' },
+  arrived: { label: 'Arrived', tone: 'blue' },
+  completed: { label: 'Completed', tone: 'grey' },
+  cancelled: { label: 'Cancelled', tone: 'grey' },
+  no_show: { label: 'No-show', tone: 'red' },
+};
+
+/** 60 -> "1 hour slots", 90 -> "90 min slots" */
+export const slotLabel = (minutes) => (minutes % 60 ? `${minutes} min slots` : `${minutes / 60} hour slots`);
+
 export const PAY_STATUS = {
   paid: { label: 'Paid', tone: 'green' },
   pending: { label: 'Checking', tone: 'amber' },
@@ -86,6 +106,7 @@ export const CHARGE_KIND = {
   room_service: 'Room service',
   restaurant: 'Restaurant',
   vehicle: 'Vehicle',
+  facility: 'Pool, gym & spa',
   extra: 'Extra',
   discount: 'Discount',
 };

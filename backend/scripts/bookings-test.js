@@ -1,5 +1,5 @@
 // End-to-end test of the room bill (taxes, discount, advance, UPI payments),
-// restaurant table booking and vehicle booking. Start the app first (npm run dev), then:
+// restaurant table, vehicle and pool/gym/spa booking. Start the app first (npm run dev), then:
 //   npm run test:bookings
 // It checks in a test guest and creates test tables/vehicles, and cleans up after.
 import { io } from 'socket.io-client';
@@ -50,7 +50,7 @@ const item = (bill, fn) => bill.items.find(fn);
 
 const admin = (await ok('POST', '/api/auth/staff/login', { body: ADMIN })).token;
 const originalSettings = await ok('GET', '/api/staff/settings', { token: admin });
-const created = { staffIds: [], stayId: null, tables: [], vehicles: [], menuSeeded: false };
+const created = { staffIds: [], stayId: null, tables: [], vehicles: [], facilities: [], menuSeeded: false };
 const sockets = [];
 
 try {
@@ -278,6 +278,88 @@ try {
   await fails(403, 'GET', '/api/staff/vehicles', { token: kitchen });
   step('cancelling removes it from the bill; vehicles with upcoming bookings can\'t be removed; kitchen can\'t manage vehicles');
 
+  // ---------- Swimming pool, gym and spa ----------
+  section('Pool, gym and spa');
+  const F = '/api/staff/facilities', G = '/api/guest/facilities';
+  const make = async (f) => { const x = await ok('POST', F, { token: admin, body: { open: '10:00', close: '13:00', minutes: 60, capacity: 3, pricePaise: 0, ...f } }); created.facilities.push(x.id); return x; };
+  const swim = await make({ kind: 'pool', name: `Pool ${RUN}` });
+  const spa = await make({ kind: 'spa', name: `Massage ${RUN}`, capacity: 2, pricePaise: 150_000 });
+  const night = await make({ kind: 'gym', name: `Gym ${RUN}`, open: '22:00', close: '02:00', minutes: 90, active: false });
+  await fails(400, 'POST', F, { token: admin, body: { kind: 'spa', name: 'Bad', open: '10:00', close: '10:30', minutes: 60, capacity: 1, pricePaise: 0 } }, /longer than/);
+  await fails(400, 'POST', F, { token: admin, body: { kind: 'sauna', name: 'Bad', open: '10:00', close: '12:00', minutes: 60, capacity: 1, pricePaise: 0 } });
+  await fails(403, 'GET', F, { token: kitchen });
+  await fails(401, 'GET', G);
+  const seen = await ok('GET', G, { token: guest });
+  assert.ok(seen.some((f) => f.id === swim.id) && seen.some((f) => f.id === spa.id) && !seen.some((f) => f.id === night.id));
+  assert.ok((await ok('GET', '/api/guest/info', { token: guest })).facilities.includes('spa'));
+  step('front desk adds a pool, a spa and a gym; guests see only the ones switched on; bad hours are refused');
+
+  const left = async (f, date = tomorrow) => Object.fromEntries((await ok('GET', `${G}/${f.id}/slots?date=${date}`, { token: guest })).slots.map((s) => [s.time, s.left]));
+  assert.deepEqual(await left(swim), { '10:00': 3, '11:00': 3, '12:00': 3 });
+  assert.ok(Object.values(await left(swim, addDays(info.today, -1))).every((n) => n === 0));
+  const bookF = (f, body) => ({ token: guest, body: { facilityId: f.id, date: tomorrow, time: '10:00', people: 1, ...body } });
+  const told2 = nextEvent(desk, 'facility:booked', (x) => x.stayId === created.stayId);
+  const swimming = await ok('POST', `${G}/bookings`, bookF(swim, { people: 2, note: 'Two children' }));
+  assert.equal((await told2).name, `Pool ${RUN}`);
+  assert.equal(swimming.endLocal, `${tomorrow} 11:00`);
+  assert.deepEqual(await left(swim), { '10:00': 1, '11:00': 3, '12:00': 3 });
+  assert.equal(item(await ok('GET', '/api/guest/bill', { token: guest }), (i) => i.facilityBookingId === swimming.id), undefined);
+  step('free pool slot for 2 is booked at once, the desk is alerted, 1 place is left and nothing goes on the bill');
+
+  await fails(409, 'POST', `${G}/bookings`, bookF(swim), /already booked this time/);
+  await fails(409, 'POST', `${G}/bookings`, bookF(swim, { time: '11:00', people: 4 }), /up to 3/);
+  await fails(400, 'POST', `${G}/bookings`, bookF(swim, { time: '10:30' }), /times shown/);
+  await fails(400, 'POST', `${G}/bookings`, bookF(swim, { date: addDays(info.today, -1) }), /future/);
+  await fails(409, 'POST', `${G}/bookings`, bookF(night, { time: '22:00' }), /not open/);
+  await fails(404, 'GET', `${G}/${night.id}/slots`, { token: guest });
+  // Another room and the race for the last place.
+  const room2 = (await ok('GET', '/api/staff/rooms', { token: admin })).find((r) => !r.stay);
+  const in2 = await ok('POST', `/api/staff/rooms/${room2.id}/checkin`, { token: admin, body: { guestName: 'Second Guest', guestLogin: `two-${RUN}` } });
+  created.stay2 = in2.stay.id;
+  const guest2 = (await ok('POST', '/api/auth/guest/login', { body: { room: new URL(in2.link).searchParams.get('room'), guestId: in2.guestId, code: in2.code } })).token;
+  await fails(409, 'POST', `${G}/bookings`, { ...bookF(swim, { people: 2 }), token: guest2 }, /Only 1 place is left/);
+  const race = await Promise.all([guest, guest2, guest, guest2].map((token) => call('POST', `${G}/bookings`, { ...bookF(swim, { time: '12:00', people: 2 }), token })));
+  assert.deepEqual(race.map((r) => r.status).sort(), [201, 409, 409, 409]);
+  await fails(404, 'POST', `${G}/bookings/${swimming.id}/cancel`, { token: guest2 });
+  step('full, past, closed and wrong times are refused; four taps for the last places give exactly one booking; nobody can cancel another room\'s');
+
+  const treat = await ok('POST', `${G}/bookings`, bookF(spa, { people: 2 }));
+  let line = item(await ok('GET', '/api/guest/bill', { token: guest }), (i) => i.facilityBookingId === treat.id);
+  assert.deepEqual([line.kind, line.amountPaise, line.taxPaise], ['facility', 300_000, tax(300_000, 18)]);
+  assert.match((await ok('GET', '/api/guest/messages', { token: guest })).at(-1).body, /Booked: Massage .* for 2, .*₹3,000 \+ GST ₹540 added to your room bill/);
+  await fails(409, 'DELETE', `/api/staff/billing/charges/${line.id}`, { token: admin }, /Cancel the order/);
+  await ok('POST', `${G}/bookings/${treat.id}/cancel`, { token: guest });
+  assert.equal(item(await ok('GET', '/api/guest/bill', { token: guest }), (i) => i.facilityBookingId === treat.id), undefined);
+  assert.equal((await left(spa))['10:00'], 2);
+  step('a spa slot for 2 puts ₹3,000 + 18% GST on the bill; cancelling removes it and frees the places');
+
+  const paidOne = await ok('POST', `${G}/bookings`, bookF(spa, { time: '11:00' }));
+  line = item(await ok('GET', '/api/guest/bill', { token: guest }), (i) => i.facilityBookingId === paidOne.id);
+  await ok('POST', `/api/staff/billing/stays/${created.stayId}/payments`, { token: admin, body: { method: 'cash', chargeIds: [line.id] } });
+  await fails(409, 'POST', `${G}/bookings/${paidOne.id}/cancel`, { token: guest }, /already paid/);
+  const mark = (b, status) => ({ token: admin, body: { status } });
+  const at = (b) => `${F}/bookings/${b.id}`;
+  await fails(403, 'PATCH', at(swimming), { token: kitchen, body: { status: 'arrived' } });
+  assert.equal((await ok('PATCH', at(paidOne), mark(paidOne, 'arrived'))).status, 'arrived');
+  assert.equal((await ok('PATCH', at(paidOne), mark(paidOne, 'completed'))).status, 'completed');
+  await fails(409, 'PATCH', at(paidOne), mark(paidOne, 'cancelled'), /not allowed/);
+  await ok('PATCH', at(swimming), mark(swimming, 'no_show'));
+  const taker = await ok('POST', `${G}/bookings`, { ...bookF(swim, { people: 3 }), token: guest2 });
+  await fails(409, 'PATCH', at(swimming), mark(swimming, 'confirmed'), /taken this place/);
+  await ok('PATCH', at(taker), mark(taker, 'cancelled'));
+  assert.equal((await ok('PATCH', at(swimming), mark(swimming, 'confirmed'))).status, 'confirmed');
+  assert.ok((await ok('GET', `${F}/bookings?date=${tomorrow}`, { token: admin })).some((x) => x.id === swimming.id && x.roomNumber === room.number && x.note === 'Two children'));
+  step('staff mark arrived / done / no-show; a paid slot can\'t be cancelled by the guest; a no-show comes back only if the place is still free');
+
+  await ok('PUT', `${F}/${night.id}`, { token: admin, body: { ...night, active: true } });
+  assert.deepEqual(Object.keys(await left(night)), ['22:00', '23:30']);
+  const late = await ok('POST', `${G}/bookings`, bookF(night, { time: '23:30' }));
+  assert.equal(late.endLocal, `${addDays(tomorrow, 1)} 01:00`);
+  await fails(409, 'DELETE', `${F}/${swim.id}`, { token: admin }, /upcoming bookings/);
+  await ok('DELETE', `${F}/${spa.id}`, { token: admin });
+  assert.ok(!(await ok('GET', F, { token: admin })).some((f) => f.id === spa.id));
+  step('hours past midnight work; one with upcoming bookings can\'t be removed');
+
   // ---------- Settle and check out ----------
   section('Check-out');
   // ---------- Mistakes and double taps ----------
@@ -310,6 +392,11 @@ try {
 } finally {
   for (const s of sockets) s.close();
   if (created.stayId) await call('POST', `/api/staff/stays/${created.stayId}/checkout`, { token: admin });
+  if (created.stay2) await call('POST', `/api/staff/stays/${created.stay2}/checkout`, { token: admin });
+  for (const f of created.facilities) {
+    await pool.query("UPDATE facility_bookings SET status = 'cancelled' WHERE facility_id = $1 AND status IN ('confirmed', 'arrived')", [f]);
+    await call('DELETE', `/api/staff/facilities/${f}`, { token: admin });
+  }
   for (const v of created.vehicles) {
     await pool.query("UPDATE vehicle_bookings SET status = 'cancelled' WHERE vehicle_id = $1 AND status = 'confirmed'", [v]);
     await call('DELETE', `/api/staff/vehicles/${v}`, { token: admin });

@@ -392,6 +392,49 @@ CREATE TABLE IF NOT EXISTS feedback (
 );
 CREATE INDEX IF NOT EXISTS feedback_hotel ON feedback (hotel_id, created_at DESC);
 
+-- ---------- Swimming pool, gym and spa ----------
+-- Guests book a slot. capacity = guests at the same time; price is per person
+-- (0 = free, nothing on the bill). Removed ones are archived, so old bills keep their details.
+CREATE TABLE IF NOT EXISTS facilities (
+  id            SERIAL PRIMARY KEY,
+  hotel_id      INT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL CHECK (kind IN ('pool', 'gym', 'spa')),
+  name          TEXT NOT NULL,
+  note          TEXT NOT NULL DEFAULT '',
+  open_time     TEXT NOT NULL,
+  close_time    TEXT NOT NULL,
+  slot_minutes  INT NOT NULL DEFAULT 60 CHECK (slot_minutes BETWEEN 15 AND 480),
+  capacity      INT NOT NULL CHECK (capacity BETWEEN 1 AND 500),
+  price_paise   INT NOT NULL DEFAULT 0 CHECK (price_paise >= 0),
+  active        BOOLEAN NOT NULL DEFAULT true,
+  archived      BOOLEAN NOT NULL DEFAULT false,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS facilities_hotel ON facilities (hotel_id) WHERE NOT archived;
+
+CREATE TABLE IF NOT EXISTS facility_bookings (
+  id           SERIAL PRIMARY KEY,
+  hotel_id     INT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  facility_id  INT NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  stay_id      INT NOT NULL REFERENCES stays(id) ON DELETE CASCADE,
+  starts_at    TIMESTAMPTZ NOT NULL,
+  ends_at      TIMESTAMPTZ NOT NULL CHECK (ends_at > starts_at),
+  people       INT NOT NULL CHECK (people >= 1),
+  note         TEXT NOT NULL DEFAULT '',
+  price_paise  INT NOT NULL DEFAULT 0,
+  status       TEXT NOT NULL DEFAULT 'confirmed'
+               CHECK (status IN ('confirmed', 'arrived', 'completed', 'cancelled', 'no_show')),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS facility_bookings_time ON facility_bookings (facility_id, starts_at);
+CREATE INDEX IF NOT EXISTS facility_bookings_hotel_time ON facility_bookings (hotel_id, starts_at);
+CREATE INDEX IF NOT EXISTS facility_bookings_stay ON facility_bookings (stay_id);
+
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS facility_booking_id INT UNIQUE REFERENCES facility_bookings(id) ON DELETE SET NULL;
+ALTER TABLE charges DROP CONSTRAINT IF EXISTS charges_kind_check;
+ALTER TABLE charges ADD CONSTRAINT charges_kind_check
+  CHECK (kind IN ('room_service', 'restaurant', 'vehicle', 'facility', 'extra', 'discount'));
+
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the
 -- project's public ("anon") key. Row-level security with no policies blocks

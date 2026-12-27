@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,7 @@ import com.hotelconcierge.app.data.TableDay
 import com.hotelconcierge.app.data.Vehicle
 import com.hotelconcierge.app.data.VehicleBooking
 import com.hotelconcierge.app.data.jsonOf
+import com.hotelconcierge.app.ui.FACILITY_KIND
 import com.hotelconcierge.app.ui.HALF_HOURS
 import com.hotelconcierge.app.ui.PRICE_UNIT
 import com.hotelconcierge.app.ui.TABLE_STATUS
@@ -99,7 +101,7 @@ import java.time.Instant
 
 private const val DAYS_SHOWN = 7L
 
-/** Guests book a restaurant table or one of the hotel's vehicles. */
+/** Guests book a restaurant table, a vehicle, or a pool, gym or spa slot (the ones this hotel has). */
 @Composable
 fun BookTab(info: GuestInfo?) {
     var kind by rememberSaveable { mutableStateOf("table") }
@@ -107,32 +109,38 @@ fun BookTab(info: GuestInfo?) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Book", style = MaterialTheme.typography.headlineMedium)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HC.Surface2).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("table" to ("Restaurant table" to Icons.Outlined.TableRestaurant), "vehicle" to ("Vehicle" to Icons.Outlined.DirectionsCar)).forEach { (key, v) ->
+            val kinds = listOf("table" to ("Table" to Icons.Outlined.TableRestaurant), "vehicle" to ("Vehicle" to Icons.Outlined.DirectionsCar)) +
+                FACILITY_KIND.filterKeys { it in info.facilities }.toList()
+            kinds.forEach { (key, v) ->
                 val on = kind == key
                 Surface(
                     onClick = { kind = key }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp),
                     color = if (on) HC.Surface else Color.Transparent, shadowElevation = if (on) 1.dp else 0.dp,
                 ) {
-                    Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(v.second, null, Modifier.size(18.dp), tint = if (on) HC.Text else HC.Muted)
-                        Text("  ${v.first}", fontWeight = FontWeight.SemiBold, color = if (on) HC.Text else HC.Muted)
+                        Text(v.first, maxLines = 1, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = if (on) HC.Text else HC.Muted)
                     }
                 }
             }
         }
-        if (kind == "table") TableBookingSection(info) else VehicleBookingSection(info)
+        when (kind) {
+            "table" -> TableBookingSection(info)
+            "vehicle" -> VehicleBookingSection(info)
+            else -> key(kind) { FacilityBookingSection(info, kind) }
+        }
     }
 }
 
 @Composable
-private fun DayChips(today: String, value: String, onChange: (String) -> Unit) {
+internal fun DayChips(today: String, value: String, onChange: (String) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items((0 until DAYS_SHOWN).map { addDays(today, it) }) { d -> HcChip(dayChip(d, today), d == value, { onChange(d) }) }
     }
 }
 
 @Composable
-private fun Label(text: String) = Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = HC.Muted, modifier = Modifier.padding(top = 6.dp))
+internal fun Label(text: String) = Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = HC.Muted, modifier = Modifier.padding(top = 6.dp))
 
 // ---------- Restaurant table ----------
 

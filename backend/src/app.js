@@ -14,7 +14,7 @@ import diningRoutes from './routes/dining.js';
 import billingRoutes from './routes/billing.js';
 import ownerRoutes from './routes/owner.js';
 import { publicFeedback, staffFeedback } from './routes/feedback.js';
-import { tablesRouter, vehiclesRouter } from './routes/bookings.js';
+import { tablesRouter, vehiclesRouter, facilitiesRouter } from './routes/bookings.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 // The built website (npm run build in /frontend). When it exists, this server
@@ -72,6 +72,7 @@ export function createApp() {
   app.use('/api/staff/billing', billingRoutes);
   app.use('/api/staff/tables', tablesRouter);
   app.use('/api/staff/vehicles', vehiclesRouter);
+  app.use('/api/staff/facilities', facilitiesRouter);
   app.use('/api/staff/feedback', staffFeedback);
   app.use('/api/staff', staffRoutes);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

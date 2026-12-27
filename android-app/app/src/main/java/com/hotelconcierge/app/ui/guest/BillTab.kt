@@ -119,7 +119,7 @@ fun BillTab(session: Session.Guest, info: GuestInfo?) {
             if (b.dueNowPaise > 0 && !canPay) Text("Please pay at the front desk before you check out.", color = HC.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
         if (b.items.isEmpty()) {
-            item { EmptyState(Icons.Outlined.Receipt, "Nothing on your bill yet. Room service, restaurant bills and vehicle bookings will show here.", Modifier.fillMaxWidth()) }
+            item { EmptyState(Icons.Outlined.Receipt, "Nothing on your bill yet. Room service, restaurant bills and bookings will show here.", Modifier.fillMaxWidth()) }
         } else {
             item {
                 HcCard {

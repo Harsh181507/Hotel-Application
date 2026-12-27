@@ -1,6 +1,7 @@
-// Restaurant tables and vehicles for staff:
+// Restaurant tables, vehicles and pool/gym/spa for staff:
 //   /api/staff/tables/...    front desk sets up tables; front desk + kitchen handle bookings
 //   /api/staff/vehicles/...  front desk manages the vehicles and their bookings
+//   /api/staff/facilities/...  front desk manages the pool, gym and spa and their bookings
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
@@ -11,7 +12,10 @@ import {
 import {
   archiveVehicle, listVehicleBookings, listVehicles, PRICE_UNITS, saveVehicle, setVehicleBookingStatus,
 } from '../lib/vehicles.js';
-import { hotelNow, isoDate } from '../lib/hoteltime.js';
+import {
+  addSampleFacilities, archiveFacility, FACILITY_BOOKING_STATUSES, FACILITY_KINDS, listFacilities, listFacilityBookings, saveFacility, setFacilityBookingStatus,
+} from '../lib/facilities.js';
+import { hhmm, hotelNow, isoDate } from '../lib/hoteltime.js';
 
 const id = z.coerce.number().int().positive();
 const desk = requireRoles('admin', 'reception');
@@ -110,5 +114,59 @@ vehiclesRouter.put('/:id', async (req, res) => {
 // DELETE /api/staff/vehicles/:id  -> removed from the list (kept for old bills)
 vehiclesRouter.delete('/:id', async (req, res) => {
   await archiveVehicle(req.user.hotelId, id.parse(req.params.id));
+  res.status(204).end();
+});
+
+// ---------- Swimming pool, gym and spa ----------
+
+export const facilitiesRouter = Router();
+facilitiesRouter.use(requireStaff, userLimiter, desk);
+
+// GET /api/staff/facilities/bookings?date=2026-10-14  (default: today, hotel time)
+facilitiesRouter.get('/bookings', async (req, res) => {
+  res.json(await listFacilityBookings(req.user.hotelId, { date: await dayOf(req) }));
+});
+
+// PATCH /api/staff/facilities/bookings/:id  { status: arrived|completed|cancelled|no_show|confirmed }
+facilitiesRouter.patch('/bookings/:id', async (req, res) => {
+  const { status } = z.object({ status: z.enum(FACILITY_BOOKING_STATUSES) }).parse(req.body);
+  res.json(await setFacilityBookingStatus(req.user.hotelId, id.parse(req.params.id), status));
+});
+
+// GET /api/staff/facilities
+facilitiesRouter.get('/', async (req, res) => {
+  res.json(await listFacilities(req.user.hotelId));
+});
+
+const facilitySchema = z.object({
+  kind: z.enum(FACILITY_KINDS),
+  name: z.string().trim().min(1).max(60),
+  note: z.string().trim().max(200).default(''),
+  open: hhmm,
+  close: hhmm,
+  minutes: z.number().int().min(15).max(480),
+  capacity: z.number().int().min(1).max(500),
+  pricePaise: z.number().int().min(0).max(4_000_000), // x 500 people still fits the bill
+  active: z.boolean().default(true),
+});
+
+// POST /api/staff/facilities  { kind, name, note, open, close, minutes, capacity, pricePaise, active }
+facilitiesRouter.post('/', async (req, res) => {
+  res.status(201).json(await saveFacility(req.user.hotelId, facilitySchema.parse(req.body)));
+});
+
+// POST /api/staff/facilities/sample  -> a pool, a gym and a spa, switched off (only when there are none)
+facilitiesRouter.post('/sample', async (req, res) => {
+  res.status(201).json(await addSampleFacilities(req.user.hotelId));
+});
+
+// PUT /api/staff/facilities/:id  (same fields)
+facilitiesRouter.put('/:id', async (req, res) => {
+  res.json(await saveFacility(req.user.hotelId, facilitySchema.parse(req.body), id.parse(req.params.id)));
+});
+
+// DELETE /api/staff/facilities/:id  -> removed from the list (kept for old bills)
+facilitiesRouter.delete('/:id', async (req, res) => {
+  await archiveFacility(req.user.hotelId, id.parse(req.params.id));
   res.status(204).end();
 });

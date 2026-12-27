@@ -13,6 +13,7 @@ import { emitToStaff } from '../lib/realtime.js';
 import { getBill, guestPayment, paymentInfo } from '../lib/billing.js';
 import { bookTable, listTableBookings, setTableBookingStatus, tableSlots } from '../lib/tables.js';
 import { bookVehicle, listVehicleBookings, setVehicleBookingStatus, vehiclesForDay } from '../lib/vehicles.js';
+import { bookFacility, facilitySlots, listFacilities, listFacilityBookings, setFacilityBookingStatus } from '../lib/facilities.js';
 import { hhmm, hotelNow, isoDate } from '../lib/hoteltime.js';
 
 const router = Router();
@@ -152,7 +153,8 @@ router.get('/info', async (req, res) => {
   const { rows: [h] } = await query(
     `SELECT name, tax_food_pct, tax_vehicle_pct, tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes,
             (SELECT count(*)::int FROM dining_tables t WHERE t.hotel_id = hotels.id AND t.active) AS tables,
-            (SELECT count(*)::int FROM vehicles v WHERE v.hotel_id = hotels.id AND NOT v.archived AND v.available) AS vehicles
+            (SELECT count(*)::int FROM vehicles v WHERE v.hotel_id = hotels.id AND NOT v.archived AND v.available) AS vehicles,
+            ARRAY(SELECT DISTINCT kind FROM facilities f WHERE f.hotel_id = hotels.id AND NOT f.archived AND f.active) AS facilities
        FROM hotels WHERE id = $1`,
     [hotelId],
   );
@@ -165,6 +167,7 @@ router.get('/info', async (req, res) => {
     payment: await paymentInfo(hotelId),
     restaurant: { open: h.restaurant_open, close: h.restaurant_close, minutes: h.table_booking_minutes, tables: h.tables },
     vehicles: h.vehicles,
+    facilities: h.facilities, // which of pool / gym / spa guests can book
   });
 });
 
@@ -240,6 +243,38 @@ router.post('/vehicles/bookings', async (req, res) => {
 // POST /api/guest/vehicles/bookings/:id/cancel
 router.post('/vehicles/bookings/:id/cancel', async (req, res) => {
   res.json(await setVehicleBookingStatus(req.user.hotelId, id.parse(req.params.id), 'cancelled', { byGuestStayId: req.user.stayId }));
+});
+
+// ---------- Swimming pool, gym and spa ----------
+
+// GET /api/guest/facilities  -> what can be booked: hours, slot length, price per person
+router.get('/facilities', async (req, res) => {
+  res.json(await listFacilities(req.user.hotelId, { onlyActive: true }));
+});
+
+// GET /api/guest/facilities/bookings  -> my bookings
+router.get('/facilities/bookings', async (req, res) => {
+  res.json(await listFacilityBookings(req.user.hotelId, { stayId: req.user.stayId }));
+});
+
+// GET /api/guest/facilities/:id/slots?date=2026-10-14  -> times and the places left
+router.get('/facilities/:id/slots', async (req, res) => {
+  const { date } = z.object({ date: isoDate.optional() }).parse(req.query);
+  res.json(await facilitySlots(req.user.hotelId, id.parse(req.params.id), date ?? await today(req)));
+});
+
+// POST /api/guest/facilities/bookings  { facilityId, date, time, people, note }
+router.post('/facilities/bookings', async (req, res) => {
+  const b = z.object({
+    facilityId: z.number().int().positive(), date: isoDate, time: hhmm,
+    people: z.number().int().min(1).max(500), note: z.string().trim().max(300).default(''),
+  }).parse(req.body);
+  res.status(201).json(await bookFacility({ hotelId: req.user.hotelId, stayId: req.user.stayId, ...b }));
+});
+
+// POST /api/guest/facilities/bookings/:id/cancel
+router.post('/facilities/bookings/:id/cancel', async (req, res) => {
+  res.json(await setFacilityBookingStatus(req.user.hotelId, id.parse(req.params.id), 'cancelled', { byGuestStayId: req.user.stayId }));
 });
 
 export default router;

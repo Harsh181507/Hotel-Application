@@ -222,6 +222,7 @@ data class GuestInfo(
     val payment: PaymentInfo = PaymentInfo(),
     val restaurant: RestaurantInfo = RestaurantInfo(),
     val vehicles: Int = 0,
+    val facilities: List<String> = emptyList(), // which of pool, gym, spa can be booked
 )
 
 // ---------- Room bill ----------
@@ -238,7 +239,7 @@ data class BillHotel(val name: String = "", val gstin: String = "")
 @Serializable
 data class BillItem(
     val id: Int,
-    val kind: String, // room_service | restaurant | vehicle | extra | discount
+    val kind: String, // room_service | restaurant | vehicle | facility | extra | discount
     val description: String,
     val amountPaise: Int,
     val taxPct: Double = 0.0,
@@ -348,6 +349,36 @@ data class VehicleBooking(
     val roomNumber: String = "", val guestName: String = "",
     val startsAt: String, val endsAt: String, val startLocal: String, val endLocal: String,
     val hours: Int = 1, val pricePaise: Int, val status: String, val note: String = "", val createdAt: String,
+)
+
+// ---------- Swimming pool, gym and spa ----------
+
+@Serializable
+data class Facility(
+    val id: Int,
+    val kind: String, // pool | gym | spa
+    val name: String,
+    val note: String = "",
+    val open: String,
+    val close: String,
+    val minutes: Int,
+    val capacity: Int,
+    val pricePaise: Int = 0, // per person, 0 = free
+    val active: Boolean = true,
+)
+
+@Serializable
+data class FacilitySlot(val time: String, val left: Int)
+
+@Serializable
+data class FacilityDay(val slots: List<FacilitySlot> = emptyList())
+
+@Serializable
+data class FacilityBooking(
+    val id: Int, val facilityId: Int, val kind: String, val name: String, val stayId: Int,
+    val roomNumber: String = "", val guestName: String = "",
+    val startsAt: String, val endsAt: String, val startLocal: String, val endLocal: String,
+    val people: Int, val pricePaise: Int = 0, val status: String, val note: String = "", val createdAt: String,
 )
 
 // ---------- Live events ----------

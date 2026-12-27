@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.Pool
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.TableRestaurant
 import com.hotelconcierge.app.data.Api
@@ -222,6 +223,7 @@ private fun StaffPage(key: String, session: Session.Staff, onBack: () -> Unit, o
         "bills" -> BillsScreen(onBack)
         "tables" -> TablesScreen(session, onBack)
         "vehicles" -> VehiclesScreen(onBack)
+        "facilities" -> FacilitiesScreen(onBack)
         "menu" -> MenuEditorScreen(session, onBack)
         "answers" -> AnswersEditorScreen(onBack)
         "team" -> TeamScreen(session, onBack)
@@ -240,6 +242,7 @@ private fun MoreScreen(session: Session.Staff, pendingPayments: Int, onOpen: (St
             add(MoreEntry("bills", "Bills & payments", "Final bill per room, UPI payments to confirm, print", Icons.Outlined.ReceiptLong, pendingPayments))
             add(MoreEntry("tables", "Table bookings", "Restaurant bookings and your tables", Icons.Outlined.TableRestaurant))
             add(MoreEntry("vehicles", "Vehicles", "Vehicle bookings, your cars and drivers", Icons.Outlined.DirectionsCar))
+            add(MoreEntry("facilities", "Pool, gym & spa", "Slot bookings, timings and prices", Icons.Outlined.Pool))
             add(MoreEntry("menu", "Menu", "In-room dining items, prices and photos", Icons.AutoMirrored.Outlined.MenuBook))
             add(MoreEntry("answers", "Answers", "Wi-Fi, timings, nearby places (the autopilot uses these)", Icons.Outlined.RoomService))
         }

@@ -129,7 +129,7 @@ export default function Settings({ call }) {
           <Field label="Food (room service + restaurant)"><input className="input" type="number" min="0" max="50" step="0.01" value={s.tax_food_pct} onChange={(e) => set('tax_food_pct', e.target.value)} /></Field>
           <Field label="Vehicles"><input className="input" type="number" min="0" max="50" step="0.01" value={s.tax_vehicle_pct} onChange={(e) => set('tax_vehicle_pct', e.target.value)} /></Field>
         </div>
-        <Field label="Other charges (laundry, minibar…)" hint="Use 0 if your prices already include GST. New rates apply to new bill items only.">
+        <Field label="Other charges (laundry, minibar, pool, gym, spa…)" hint="Use 0 if your prices already include GST. New rates apply to new bill items only.">
           <input className="input" type="number" min="0" max="50" step="0.01" value={s.tax_other_pct} onChange={(e) => set('tax_other_pct', e.target.value)} />
         </Field>
       </section>

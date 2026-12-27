@@ -127,6 +127,10 @@ class OnDutyService : Service() {
                 val v = event.decode<com.hotelconcierge.app.data.VehicleBooking>() ?: return
                 if (session.isDesk) alert("Vehicle booked · Room ${v.roomNumber}", "${v.vehicle.name.ifBlank { v.vehicle.type }}, ${com.hotelconcierge.app.ui.rangeLabel(v.startLocal, v.endLocal)}")
             }
+            "facility:booked" -> {
+                val f = event.decode<com.hotelconcierge.app.data.FacilityBooking>() ?: return
+                if (session.isDesk) alert("${f.name} booked · Room ${f.roomNumber}", "${com.hotelconcierge.app.ui.peopleLabel(f.people)}, ${com.hotelconcierge.app.ui.rangeLabel(f.startLocal, f.endLocal)}")
+            }
             "room:updated" -> {
                 val r = event.decode<HkRoom>() ?: return
                 if (session.role != "housekeeping") return
