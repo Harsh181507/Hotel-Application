@@ -429,15 +429,15 @@ textarea.input { resize: vertical; min-height: 90px; }
 
 /* Front desk on tablets & phones: nav becomes a bottom bar */
 @media (max-width: 860px) {
-  .desk { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  .desk { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; } /* minmax: the long menu scrolls instead of widening the page */
   .desk-nav {
     order: 2; flex-direction: row; padding: 0 0 env(safe-area-inset-bottom);
     border-right: 0; border-top: 1px solid var(--border);
   }
   .desk-brand, .desk-user { display: none; }
-  .desk-nav nav { flex-direction: row; gap: 0; }
+  .desk-nav nav { flex-direction: row; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .desk-link {
-    flex: 1; flex-direction: column; gap: 2px; padding: 8px 0 10px; font-size: 11px;
+    flex: 1 0 auto; min-width: 62px; flex-direction: column; gap: 2px; padding: 8px 4px 10px; font-size: 11px;
     border-radius: 0; position: relative;
   }
   .desk-link.active { background: none; color: var(--green); }

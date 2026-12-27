@@ -77,7 +77,13 @@ data class ServiceRequest(
     @SerialName("room_number") val roomNumber: String = "",
     @SerialName("guest_name") val guestName: String = "",
     @SerialName("assigned_name") val assignedName: String? = null,
+    @SerialName("alert_level") val alertLevel: Int = 0, // 1 late, 2 urgent
+    val why: String = "", // only in the late alerts
 )
+
+/** One line of the red bar: work that waits too long, and who should have done it. */
+@Serializable
+data class LateItem(val key: String, val page: String, val room: String, val text: String, val why: String, val since: String, val urgent: Boolean = false)
 
 // ---------- Dining ----------
 
@@ -114,6 +120,8 @@ data class Order(
     @SerialName("room_number") val roomNumber: String = "",
     @SerialName("guest_name") val guestName: String = "",
     val items: List<OrderLine> = emptyList(),
+    @SerialName("alert_level") val alertLevel: Int = 0,
+    val why: String = "",
 )
 
 @Serializable
@@ -189,6 +197,7 @@ data class HotelSettings(
     @SerialName("night_end") val nightEnd: String,
     val timezone: String,
     @SerialName("escalate_after_minutes") val escalateAfterMinutes: Int,
+    @SerialName("finish_after_minutes") val finishAfterMinutes: Int = 45,
     @SerialName("require_inspection") val requireInspection: Boolean,
     @SerialName("payment_qr_image_id") val paymentQrImageId: Int? = null,
     @SerialName("upi_id") val upiId: String = "",

@@ -67,6 +67,7 @@ import androidx.compose.material.icons.outlined.TableRestaurant
 import com.hotelconcierge.app.data.Api
 import com.hotelconcierge.app.data.Conversation
 import com.hotelconcierge.app.data.HkRoom
+import com.hotelconcierge.app.data.LateItem
 import com.hotelconcierge.app.data.Live
 import com.hotelconcierge.app.data.Order
 import com.hotelconcierge.app.data.ServiceRequest
@@ -77,6 +78,7 @@ import com.hotelconcierge.app.service.OnDutyService
 import com.hotelconcierge.app.ui.ROLES
 import com.hotelconcierge.app.ui.common.HcCard
 import com.hotelconcierge.app.ui.theme.HC
+import com.hotelconcierge.app.ui.timeAgo
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 
@@ -119,6 +121,8 @@ fun StaffHome(session: Session.Staff) {
     var tab by rememberSaveable { mutableStateOf(tabs.first()) }
     var route by remember { mutableStateOf<StaffRoute?>(null) }
     var counts by remember { mutableStateOf(Counts()) }
+    var late by remember { mutableStateOf<List<LateItem>>(emptyList()) }
+    var lateTaps by remember { mutableStateOf(0) }
     val connected by Live.connected.collectAsState()
 
     // Notification permission first (Android 13+), then go "on duty".
@@ -134,6 +138,7 @@ fun StaffHome(session: Session.Staff) {
     LaunchedEffect(session.token) {
         refresh.trySend(Unit)
         for (signal in refresh) {
+            late = runCatching { Api.get<List<LateItem>>("/api/staff/late") }.getOrDefault(late)
             counts = Counts(
                 unread = if (session.isDesk) runCatching { Api.get<List<Conversation>>("/api/staff/conversations").sumOf { it.unread } }.getOrDefault(counts.unread) else 0,
                 tasks = runCatching { Api.get<List<ServiceRequest>>("/api/staff/requests?status=open").size }.getOrDefault(counts.tasks),
@@ -170,10 +175,11 @@ fun StaffHome(session: Session.Staff) {
                     modifier = Modifier.fillMaxWidth().background(HC.Amber).padding(vertical = 4.dp, horizontal = 16.dp),
                 )
             }
+            if (late.isNotEmpty()) LateBar(late) { if (late.first().page == "orders") tab = "orders" else { tab = "tasks"; lateTaps++ } }
             Box(Modifier.weight(1f)) {
                 when (tab) {
                     "inbox" -> InboxScreen(onOpen = { route = StaffRoute.Chat(it) })
-                    "tasks" -> TasksScreen(session)
+                    "tasks" -> TasksScreen(session, lateTaps)
                     "orders" -> KitchenOrdersScreen(session)
                     "housekeeping" -> HousekeepingScreen(session)
                     "menu" -> MenuEditorScreen(session)
@@ -210,6 +216,24 @@ fun StaffHome(session: Session.Staff) {
                 }
             }
         }
+    }
+}
+
+/** The red signal: what waits too long and who should have done it. Tap to open it. */
+@Composable
+private fun LateBar(items: List<LateItem>, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Color(0xFFA5281F)).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.NotificationsActive, null, tint = Color.White)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            val first = items.first()
+            Text(
+                (if (items.size == 1) "1 thing is late" else "${items.size} things are late") + if (first.urgent) " · Urgent" else "",
+                color = Color.White, style = MaterialTheme.typography.titleMedium,
+            )
+            Text("Room ${first.room}, ${timeAgo(first.since)}: ${first.why}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Open", tint = Color.White)
     }
 }
 

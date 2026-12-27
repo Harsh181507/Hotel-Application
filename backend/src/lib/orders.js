@@ -9,7 +9,7 @@ import { addCharge, billChanged, chargeHasPayment, rupees, voidChargeFor } from 
 export const ORDER_STATUSES = ['placed', 'preparing', 'on_the_way', 'delivered', 'cancelled'];
 
 const ORDER_SELECT = `
-  SELECT o.id, o.stay_id, o.status, o.note, o.total_paise, o.escalated_at, o.created_at, o.updated_at,
+  SELECT o.id, o.stay_id, o.status, o.note, o.total_paise, o.escalated_at, o.alert_level, o.created_at, o.updated_at,
          r.number AS room_number, s.guest_name,
          COALESCE(json_agg(json_build_object('name', oi.name, 'quantity', oi.quantity,
                   'unit_price_paise', oi.unit_price_paise) ORDER BY oi.id) FILTER (WHERE oi.id IS NOT NULL), '[]') AS items
@@ -119,7 +119,7 @@ export async function setOrderStatus(hotelId, orderId, status, { byGuestStayId =
     throw new HttpError(409, 'This order is already paid. Please ask the front desk to cancel it.');
   }
   await transaction(async (db) => {
-    await db.query('UPDATE orders SET status = $3, updated_at = now() WHERE id = $1 AND hotel_id = $2', [orderId, hotelId, status]);
+    await db.query('UPDATE orders SET status = $3, updated_at = now(), escalated_at = NULL, alert_level = 0, alerted_at = NULL WHERE id = $1 AND hotel_id = $2', [orderId, hotelId, status]);
     if (status === 'cancelled') await voidChargeFor(db, 'order_id', orderId);
   });
   if (status === 'cancelled') billChanged(hotelId, current.stay_id);

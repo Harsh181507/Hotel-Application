@@ -6,7 +6,8 @@ Hotel guest app + staff app:
 - **Night-desk autopilot**: answers guests from your Answers list and turns "please send 2 towels" / "AC kharab hai"
   into tasks for the right team, by itself, day and night. Free: no AI service.
 - **Departments**: housekeeping, kitchen and maintenance each get only their own tasks, with alerts and
-  late warnings (default 10 minutes).
+  late warnings. Not accepted in time (default 10 minutes): red bar for the front desk and admin, and the department is
+  pinged again. Accepted but not done (default 45 minutes): the person who has it is pinged too. After twice the time: urgent.
 - **In-room dining**: menu with photos, cart, kitchen screen, live order status, running bill.
 - **Housekeeping board**: Dirty → Cleaning → Ready, "Do not disturb", automatic assignment by floor.
 - **Restaurant table booking**: guests pick day, time and party size; confirmed instantly if a table is free.
@@ -85,7 +86,7 @@ See **[DEPLOY.md](DEPLOY.md)** for step-by-step Render instructions.
 | Command | What it checks |
 |--|--|
 | `npm test` | Logins, check-in, chat both ways, requests, check-out (11 checks) |
-| `npm run test:features` | Autopilot, department tasks and permissions, late alerts, ordering, housekeeping (18 checks) |
+| `npm run test:features` | Autopilot, department tasks and permissions, late alerts step by step, ordering, housekeeping (21 checks) |
 | `npm run test:bookings` | Room bill with GST/discount/advance, UPI payments, table, vehicle and pool/gym/spa booking (30 checks) |
 | `npm run test:matcher` | The autopilot understands 31 real-style guest messages (English, Hinglish, Hindi, typos) |
 | `npm run test:load` | 50 guests chatting at the same time: speed, nothing lost, privacy between guests |

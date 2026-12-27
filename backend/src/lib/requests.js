@@ -10,7 +10,7 @@ import { markRoomDirty } from './housekeeping.js';
 import { HttpError } from './errors.js';
 
 export const REQUEST_COLUMNS = `q.id, q.stay_id, q.type, q.department, q.details, q.status, q.assigned_to,
-  q.accepted_at, q.escalated_at, q.created_at, q.updated_at`;
+  q.accepted_at, q.escalated_at, q.alert_level, q.created_at, q.updated_at`;
 
 const REQUEST_SELECT = `
   SELECT ${REQUEST_COLUMNS}, r.number AS room_number, s.guest_name, a.name AS assigned_name
@@ -27,8 +27,8 @@ export async function getRequest(hotelId, requestId) {
 export async function listRequests(hotelId, { status = null, department = null } = {}) {
   const { rows } = await query(
     `${REQUEST_SELECT}
-      WHERE q.hotel_id = $1 AND ($2::text IS NULL OR q.status = $2) AND ($3::text IS NULL OR q.department = $3)
-      ORDER BY (q.escalated_at IS NOT NULL AND q.status = 'open') DESC, q.id DESC LIMIT 200`,
+      WHERE q.hotel_id = $1 AND ($2::text IS NULL OR q.status = $2 OR ($2 = 'late' AND q.escalated_at IS NOT NULL AND s.active AND q.status IN ('open', 'in_progress'))) AND ($3::text IS NULL OR q.department = $3)
+      ORDER BY (q.escalated_at IS NOT NULL AND q.status IN ('open', 'in_progress')) DESC, q.id DESC LIMIT 200`,
     [hotelId, status, department],
   );
   return rows;
@@ -72,7 +72,7 @@ export async function createRequest({ hotelId, stayId, type, details = '', guest
  */
 export async function setRequestStatus(hotelId, requestId, status, { staffId = null } = {}) {
   const { rows: [updated] } = await query(
-    `UPDATE requests SET status = $3, updated_at = now(),
+    `UPDATE requests SET status = $3, updated_at = now(), escalated_at = NULL, alert_level = 0, alerted_at = NULL,
        assigned_to = CASE WHEN $3 = 'in_progress' AND $4::int IS NOT NULL THEN $4 ELSE assigned_to END,
        accepted_at = CASE WHEN $3 = 'in_progress' AND accepted_at IS NULL THEN now() ELSE accepted_at END
      WHERE id = $1 AND hotel_id = $2 AND status <> $3

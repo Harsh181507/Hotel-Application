@@ -435,6 +435,15 @@ ALTER TABLE charges DROP CONSTRAINT IF EXISTS charges_kind_check;
 ALTER TABLE charges ADD CONSTRAINT charges_kind_check
   CHECK (kind IN ('room_service', 'restaurant', 'vehicle', 'facility', 'extra', 'discount'));
 
+-- ---------- Late work: who has been alerted, and how strongly ----------
+-- escalate_after_minutes: nobody accepted it. finish_after_minutes: accepted but not done, or an order not delivered.
+-- escalated_at / alert_level (1 late, 2 urgent) / alerted_at (last ping) start again whenever the status changes.
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS finish_after_minutes INT NOT NULL DEFAULT 45;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS alert_level INT NOT NULL DEFAULT 0;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS alerted_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS alert_level INT NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS alerted_at TIMESTAMPTZ;
+
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the
 -- project's public ("anon") key. Row-level security with no policies blocks

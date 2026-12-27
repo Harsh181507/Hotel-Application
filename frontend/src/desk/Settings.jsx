@@ -29,6 +29,7 @@ export default function Settings({ call }) {
         body: {
           ...s,
           escalate_after_minutes: Number(s.escalate_after_minutes),
+          finish_after_minutes: Number(s.finish_after_minutes),
           table_booking_minutes: Number(s.table_booking_minutes),
           tax_food_pct: Number(s.tax_food_pct || 0),
           tax_vehicle_pct: Number(s.tax_vehicle_pct || 0),
@@ -94,8 +95,12 @@ export default function Settings({ call }) {
 
       <section className="settings-card">
         <h2>Late alerts</h2>
-        <Field label="Alert the front desk when a request or order waits longer than (minutes)">
+        <p className="muted small">First the department is told. After the time below, the front desk and admin get a red alarm and the staff are pinged again and again. After twice the time it becomes urgent for the whole department.</p>
+        <Field label="Nobody has accepted the request, or started the order, after (minutes)">
           <input className="input" type="number" min="1" max="240" value={s.escalate_after_minutes} onChange={(e) => set('escalate_after_minutes', e.target.value)} required />
+        </Field>
+        <Field label="Accepted but not done, or the order is not delivered, after (minutes)">
+          <input className="input" type="number" min="1" max="1440" value={s.finish_after_minutes} onChange={(e) => set('finish_after_minutes', e.target.value)} required />
         </Field>
       </section>
 

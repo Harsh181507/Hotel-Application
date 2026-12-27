@@ -104,12 +104,12 @@ fun KitchenOrdersScreen(session: Session.Staff) {
         if (list.isEmpty()) return EmptyState(Icons.Outlined.Restaurant, "Nothing here right now.")
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(list, key = { it.id }) { o ->
-                val late = o.escalatedAt != null && o.status == "placed"
+                val late = o.escalatedAt != null && o.status != "delivered"
                 HcCard(border = if (late) HC.Red else HC.Border) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Room ${o.roomNumber}", fontFamily = FontFamily.Serif, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            if (late) StatusPill("Late", Tone.Red, Icons.Outlined.AccessAlarm)
+                            if (late) StatusPill(if (o.alertLevel >= 2) "Urgent" else "Late", Tone.Red, Icons.Outlined.AccessAlarm)
                             Text("  #${o.id} · ${timeAgo(o.createdAt)}", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                         }
                         Spacer(Modifier.height(8.dp))

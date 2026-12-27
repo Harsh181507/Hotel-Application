@@ -98,6 +98,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         var nightEnd by remember { mutableStateOf(s.nightEnd) }
         var timezone by remember { mutableStateOf(s.timezone) }
         var escalate by remember { mutableStateOf(s.escalateAfterMinutes.toString()) }
+        var finish by remember { mutableStateOf(s.finishAfterMinutes.toString()) }
         var inspection by remember { mutableStateOf(s.requireInspection) }
         var qrId by remember { mutableStateOf(s.paymentQrImageId) }
         var upiId by remember { mutableStateOf(s.upiId) }
@@ -123,9 +124,10 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
 
         val minutes = escalate.toIntOrNull()
+        val finishMinutes = finish.toIntOrNull()
         val taxes = listOf(taxFood, taxVehicle, taxOther).map { it.ifBlank { "0" }.toDoubleOrNull() }
         val hold = holdMinutes.toIntOrNull()
-        val valid = name.isNotBlank() && TIME.matches(nightStart) && TIME.matches(nightEnd) && timezone.isNotBlank() && minutes != null && minutes in 1..240 &&
+        val valid = name.isNotBlank() && TIME.matches(nightStart) && TIME.matches(nightEnd) && timezone.isNotBlank() && minutes != null && minutes in 1..240 && finishMinutes != null && finishMinutes in 1..1440 &&
             taxes.all { it != null && it in 0.0..50.0 } && TIME.matches(restOpen) && TIME.matches(restClose) && hold != null && hold in 30..300
 
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -174,8 +176,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                     SectionLabel("Late alerts")
                     Field(
                         escalate, { escalate = it.filter(Char::isDigit).take(3) },
-                        "Alert the front desk after (minutes)", keyboardType = KeyboardType.Number,
-                        supporting = "When a request or order waits longer than this (1-240)",
+                        "Nobody accepted or started it after (minutes)", keyboardType = KeyboardType.Number,
+                        supporting = "The front desk gets a red alarm and the department is pinged again (1-240)",
+                    )
+                    Field(
+                        finish, { finish = it.filter(Char::isDigit).take(4) },
+                        "Accepted but not done after (minutes)", keyboardType = KeyboardType.Number,
+                        supporting = "Also for orders not delivered. Pings the person who has it (1-1440)",
                     )
                 }
             }
@@ -252,7 +259,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             "/api/staff/settings",
                             jsonOf(
                                 "name" to name.trim(), "autopilot_mode" to mode, "night_start" to nightStart, "night_end" to nightEnd,
-                                "timezone" to timezone.trim(), "escalate_after_minutes" to minutes, "require_inspection" to inspection,
+                                "timezone" to timezone.trim(), "escalate_after_minutes" to minutes, "finish_after_minutes" to finishMinutes, "require_inspection" to inspection,
                                 "payment_qr_image_id" to qrId, "upi_id" to upiId, "payee_name" to payee.trim(), "gstin" to gstin,
                                 "tax_food_pct" to taxes[0], "tax_vehicle_pct" to taxes[1], "tax_other_pct" to taxes[2],
                                 "restaurant_open" to restOpen, "restaurant_close" to restClose, "table_booking_minutes" to hold,

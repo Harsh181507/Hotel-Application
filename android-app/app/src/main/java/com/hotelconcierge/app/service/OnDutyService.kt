@@ -79,6 +79,13 @@ class OnDutyService : Service() {
 
     private fun alert(title: String, body: String) = Alerts.staffAlert(this, title, body)
 
+    /** Late work is pinged again and again: each time it replaces its own notification, in red. */
+    private fun late(level: Int, title: String, body: String, key: String) =
+        Alerts.staffAlert(this, "${if (level >= 2) "Urgent" else "Late"}: $title", body, key)
+
+    /** Accepted, done or cancelled: take the red notification away. */
+    private fun settled(key: String) = Alerts.clear(this, key)
+
     private fun handle(event: LiveEvent) {
         val session = SessionStore.session.value as? Session.Staff ?: return
         when (event.name) {
@@ -103,15 +110,18 @@ class OnDutyService : Service() {
             }
             "request:escalated" -> {
                 val q = event.decode<ServiceRequest>() ?: return
-                alert("Late: Room ${q.roomNumber}", "${requestKind(q.type).label} not accepted yet")
+                val why = if (q.status == "in_progress" && q.assignedTo == session.id) "You accepted it, but it is not done" else q.why.ifBlank { "Not accepted yet" }
+                late(q.alertLevel, "Room ${q.roomNumber}", "${requestKind(q.type).label}. $why", "request-${q.id}")
             }
+            "request:updated" -> event.decode<ServiceRequest>()?.let { settled("request-${it.id}") }
+            "order:updated" -> event.decode<Order>()?.let { settled("order-${it.id}") }
             "order:new" -> {
                 val o = event.decode<Order>() ?: return
                 alert("New order · Room ${o.roomNumber}", o.items.joinToString(", ") { "${it.quantity}× ${it.name}" })
             }
             "order:escalated" -> {
                 val o = event.decode<Order>() ?: return
-                alert("Late order · Room ${o.roomNumber}", "Order #${o.id} not started yet")
+                late(o.alertLevel, "Room ${o.roomNumber}", "Order #${o.id}. ${o.why.ifBlank { "Not started yet" }}", "order-${o.id}")
             }
             "payment:submitted" -> {
                 val p = event.decode<com.hotelconcierge.app.data.PendingPayment>() ?: return

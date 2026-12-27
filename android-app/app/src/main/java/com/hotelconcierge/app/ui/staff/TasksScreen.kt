@@ -57,11 +57,11 @@ import com.hotelconcierge.app.ui.theme.HC
 import com.hotelconcierge.app.ui.timeAgo
 import kotlinx.coroutines.launch
 
-private val FILTERS = listOf("open" to "New", "in_progress" to "Accepted", "done" to "Done", "" to "All")
+private val FILTERS = listOf("open" to "New", "in_progress" to "Accepted", "late" to "Late", "done" to "Done", "" to "All")
 
 /** Guest requests routed to departments. Department staff only get their own (the server makes sure). */
 @Composable
-fun TasksScreen(session: Session.Staff) {
+fun TasksScreen(session: Session.Staff, showLate: Int = 0) {
     val scope = rememberCoroutineScope()
     val toast = rememberToast()
     var filter by remember { mutableStateOf("open") }
@@ -75,6 +75,7 @@ fun TasksScreen(session: Session.Staff) {
         }.joinToString("&")
         list = runCatching { Api.get<List<ServiceRequest>>("/api/staff/requests?$q") }.getOrDefault(list ?: emptyList())
     }
+    LaunchedEffect(showLate) { if (showLate > 0) filter = "late" } // opened from the red bar
     LaunchedEffect(filter, dept) { list = null; load() }
     OnLive("request:new", "request:updated", "request:escalated") { load() }
 
@@ -95,17 +96,17 @@ fun TasksScreen(session: Session.Staff) {
             }
         }
         val rows = list ?: return Loading()
-        if (rows.isEmpty()) return EmptyState(Icons.AutoMirrored.Outlined.Assignment, if (filter == "open") "All caught up. No new tasks." else "Nothing here.")
+        if (rows.isEmpty()) return EmptyState(Icons.AutoMirrored.Outlined.Assignment, if (filter == "open") "All caught up. No new tasks." else if (filter == "late") "Nothing is late." else "Nothing here.")
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(rows, key = { it.id }) { r ->
                 val kind = requestKind(r.type)
-                val late = r.escalatedAt != null && r.status == "open"
+                val late = r.escalatedAt != null && (r.status == "open" || r.status == "in_progress")
                 HcCard(border = if (late) HC.Red else HC.Border) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(kind.icon, null, tint = HC.GreenDark, modifier = Modifier.size(18.dp))
                             Text("  ${kind.label}", color = HC.GreenDark, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            if (late) StatusPill("Late", Tone.Red, Icons.Outlined.AccessAlarm)
+                            if (late) StatusPill((if (r.alertLevel >= 2) "Urgent" else "Late") + (if (r.status == "in_progress") ", accepted" else ""), Tone.Red, Icons.Outlined.AccessAlarm)
                             else REQUEST_STATUS[r.status]?.let { (label, tone) -> StatusPill(label, tone) }
                         }
                         Text("Room ${r.roomNumber}", fontFamily = FontFamily.Serif, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, XCircle, RotateCcw, Hand, AlarmClock, UserRound } from 'lucide-react';
 import { useSocketEvents } from '../lib/useSocket.js';
 import { DEPARTMENTS, isDeskRole, requestType, STATUS } from '../lib/requestTypes.js';
@@ -8,6 +9,7 @@ import { toast } from '../lib/toast.js';
 const FILTERS = [
   { key: 'open', label: 'New' },
   { key: 'in_progress', label: 'Accepted' },
+  { key: 'late', label: 'Late' },
   { key: 'done', label: 'Done' },
   { key: '', label: 'All' },
 ];
@@ -16,15 +18,20 @@ const FILTERS = [
 // their own department's tasks (the server enforces it).
 export default function Tasks({ call, socket, role, staffId }) {
   const desk = isDeskRole(role);
+  const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState('open');
+  // The red bar links here with ?show=late.
+  useEffect(() => {
+    if (params.get('show') === 'late') { setFilter('late'); setParams({}, { replace: true }); }
+  }, [params, setParams]);
   const [dept, setDept] = useState('');
   const [items, setItems] = useState(null);
 
   const load = useCallback(() => {
-    const params = new URLSearchParams();
-    if (filter) params.set('status', filter);
-    if (desk && dept) params.set('department', dept);
-    call(`/api/staff/requests?${params}`).then(setItems).catch(() => setItems([]));
+    const q = new URLSearchParams();
+    if (filter) q.set('status', filter);
+    if (desk && dept) q.set('department', dept);
+    call(`/api/staff/requests?${q}`).then(setItems).catch(() => setItems([]));
   }, [call, filter, dept, desk]);
 
   useEffect(() => { load(); }, [load]);
@@ -59,18 +66,18 @@ export default function Tasks({ call, socket, role, staffId }) {
       )}
 
       {items === null && <div className="chat-empty"><span className="spinner" /></div>}
-      {items?.length === 0 && <p className="muted pad">{filter === 'open' ? 'All caught up. No new tasks.' : 'Nothing here.'}</p>}
+      {items?.length === 0 && <p className="muted pad">{filter === 'open' ? 'All caught up. No new tasks.' : filter === 'late' ? 'Nothing is late.' : 'Nothing here.'}</p>}
 
       <div className="request-grid">
         {items?.map((r) => {
           const t = requestType(r.type);
-          const late = r.escalated_at && r.status === 'open';
+          const late = r.escalated_at && (r.status === 'open' || r.status === 'in_progress');
           const mine = r.assigned_to === staffId;
           return (
             <div key={r.id} className={`request-card ${late ? 'late' : ''}`}>
               <div className="request-top">
                 <div className="request-type"><t.Icon size={18} /> {t.label}</div>
-                {late ? <span className="status status-red"><AlarmClock size={12} /> Late</span>
+                {late ? <span className="status status-red"><AlarmClock size={12} /> {r.alert_level === 2 ? 'Urgent' : 'Late'}{r.status === 'in_progress' && ', accepted'}</span>
                   : <span className={`status status-${STATUS[r.status].tone}`}>{STATUS[r.status].label}</span>}
               </div>
               <div className="request-room">Room {r.room_number}</div>

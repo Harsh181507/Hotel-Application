@@ -25,6 +25,7 @@ object Alerts {
 
     @Volatile var appVisible = false
     private var nextId = 100
+    private const val LATE_ID = 50
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -52,15 +53,18 @@ object Alerts {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun staffAlert(context: Context, title: String, body: String) {
-        if (appVisible) buzz(context) else notify(context, title, body)
+    /** [lateKey]: late work. It is shown in red, and a repeat replaces the notification with the same key. */
+    fun staffAlert(context: Context, title: String, body: String, lateKey: String? = null) {
+        if (appVisible) buzz(context) else notify(context, title, body, lateKey)
     }
 
-    private fun notify(context: Context, title: String, body: String) {
+    fun clear(context: Context, lateKey: String) = NotificationManagerCompat.from(context).cancel(lateKey, LATE_ID)
+
+    private fun notify(context: Context, title: String, body: String, lateKey: String?) {
         if (!canNotify(context)) return
         val notification = NotificationCompat.Builder(context, ALERT_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_bell)
-            .setColor(0xFF3F6B56.toInt())
+            .setColor((if (lateKey != null) 0xFFA5281F else 0xFF3F6B56).toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -70,7 +74,8 @@ object Alerts {
             .setContentIntent(openAppIntent(context, 1))
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(nextId++, notification)
+            val manager = NotificationManagerCompat.from(context)
+            if (lateKey != null) manager.notify(lateKey, LATE_ID, notification) else manager.notify(nextId++, notification)
         } catch (_: SecurityException) { /* permission removed */ }
     }
 

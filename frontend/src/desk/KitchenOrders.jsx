@@ -53,11 +53,11 @@ export default function KitchenOrders({ call, socket }) {
               <h2>{col.title} <span className="count">{list.length}</span></h2>
               {list.length === 0 && <p className="muted small pad">Nothing here</p>}
               {list.map((o) => (
-                <article key={o.id} className={`ticket ${o.escalated_at && o.status === 'placed' ? 'late' : ''}`}>
+                <article key={o.id} className={`ticket ${o.escalated_at ? 'late' : ''}`}>
                   <header>
                     <span className="ticket-room">Room {o.room_number}</span>
                     <span className="ticket-meta">
-                      {o.escalated_at && o.status === 'placed' && <span className="status status-red"><AlarmClock size={12} /> Late</span>}
+                      {o.escalated_at && <span className="status status-red"><AlarmClock size={12} /> {o.alert_level === 2 ? 'Urgent' : 'Late'}</span>}
                       #{o.id} · {ago(o.created_at)}
                     </span>
                   </header>

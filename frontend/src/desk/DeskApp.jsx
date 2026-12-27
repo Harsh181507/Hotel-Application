@@ -25,6 +25,7 @@ import TableBookings, { alertTableBooked } from './TableBookings.jsx';
 import Vehicles from './Vehicles.jsx';
 import Facilities, { alertFacilityBooked } from './Facilities.jsx';
 import RenewalBanner from './RenewalBanner.jsx';
+import LateBar from './LateBar.jsx';
 import { toast } from '../lib/toast.js';
 import { rupees } from '../lib/money.js';
 import { rangeLabel } from '../lib/booking.js';
@@ -110,6 +111,7 @@ function DeskShell({ session, logout }) {
   const { socket, connected } = useSocket(session.token, expire);
   const [conversations, setConversations] = useState([]);
   const [counts, setCounts] = useState({ tasks: 0, orders: 0, rooms: 0, payments: 0 });
+  const [late, setLate] = useState([]);
   const [alertsOn, setAlertsOn] = useState(!alertsBlocked());
   // The hotel's own name (Signmozo can rename it on the owner page).
   const [hotelName, setHotelName] = useState(staff.hotelName || '');
@@ -124,6 +126,7 @@ function DeskShell({ session, logout }) {
     conversations: () => desk && call('/api/staff/conversations').then(setConversations).catch(() => {}),
     payments: () => desk && call('/api/staff/billing/payments/pending').then((p) => setCounts((c) => ({ ...c, payments: p.length }))).catch(() => {}),
     tasks: () => call('/api/staff/requests?status=open').then((r) => setCounts((c) => ({ ...c, tasks: r.length }))).catch(() => {}),
+    late: () => call('/api/staff/late').then(setLate).catch(() => {}),
     orders: () => can('orders') && call('/api/staff/dining/orders')
       .then((o) => setCounts((c) => ({ ...c, orders: o.filter((x) => x.status === 'placed').length }))).catch(() => {}),
     rooms: () => can('housekeeping') && call('/api/staff/housekeeping/rooms').then((rooms) => setCounts((c) => ({
@@ -191,24 +194,25 @@ function DeskShell({ session, logout }) {
       }
     },
     'messages:read': () => scheduleReload('conversations'),
-    'stay:updated': () => scheduleReload('conversations', 'rooms', 'payments'),
+    'stay:updated': () => scheduleReload('conversations', 'rooms', 'payments', 'late'),
     'request:new': (q) => {
       scheduleReload('tasks');
       staffAlert(`${requestType(q.type).label} · Room ${q.room_number}`, q.details || `New ${DEPARTMENTS[q.department]} task`);
     },
-    'request:updated': () => scheduleReload('tasks'),
+    'request:updated': () => scheduleReload('tasks', 'late'),
     'request:escalated': (q) => {
-      scheduleReload('tasks');
-      staffAlert(`Late: Room ${q.room_number}`, `${requestType(q.type).label} not accepted yet`);
+      scheduleReload('tasks', 'late');
+      const why = q.status === 'in_progress' && q.assigned_to === staff.id ? 'You accepted it, but it is not done' : q.why;
+      staffAlert(`${q.alert_level === 2 ? 'Urgent' : 'Late'}: Room ${q.room_number}`, `${requestType(q.type).label}. ${why}`);
     },
     'order:new': (o) => {
       scheduleReload('orders');
       staffAlert(`New order · Room ${o.room_number}`, o.items.map((i) => `${i.quantity}× ${i.name}`).join(', '));
     },
-    'order:updated': () => scheduleReload('orders'),
+    'order:updated': () => scheduleReload('orders', 'late'),
     'order:escalated': (o) => {
-      scheduleReload('orders');
-      staffAlert(`Late order · Room ${o.room_number}`, `Order #${o.id} not started yet`);
+      scheduleReload('orders', 'late');
+      staffAlert(`${o.alert_level === 2 ? 'Urgent' : 'Late'} order · Room ${o.room_number}`, `Order #${o.id}. ${o.why}`);
     },
     'payment:submitted': (p) => {
       scheduleReload('payments');
@@ -287,6 +291,7 @@ function DeskShell({ session, logout }) {
       </aside>
 
       <main className="desk-main">
+        <LateBar items={late} desk={desk} />
         {desk && <RenewalBanner call={call} />}
         <div className="desk-body">
         <Routes>

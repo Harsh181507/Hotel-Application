@@ -54,8 +54,8 @@ try {
 
   // ---------- Staff in every role ----------
   section('Staff roles');
-  const makeStaff = async (role, floors = '') => {
-    const login = `${role}.${RUN}`;
+  const makeStaff = async (role, floors = '', suffix = '') => {
+    const login = `${role}.${RUN}${suffix}`;
     const user = await ok('POST', '/api/staff/users', { token: admin, body: { name: `Test ${role}`, login, password: 'Test-pass-123', role, floors } });
     created.staff.push(user.id);
     return { ...user, token: (await ok('POST', '/api/auth/staff/login', { body: { email: login, password: 'Test-pass-123' } })).token };
@@ -131,11 +131,54 @@ try {
   // ---------- Escalation ----------
   section('Escalation');
   const towels = await ok('POST', '/api/guest/requests', { token: guest, body: { type: 'amenities', details: '2 towels' } });
-  await pool.query("UPDATE requests SET created_at = now() - interval '5 minutes' WHERE id = $1", [towels.id]);
-  const late = await nextEvent(deskS, 'request:escalated', (q) => q.id === towels.id, 25_000);
+  const LATE = 25_000; // the job looks every 15 seconds
+  const lateFor = (token) => ok('GET', '/api/staff/late', { token }).then((l) => l.filter((x) => x.id === towels.id && x.page === 'tasks'));
+  const waited = (minutes, extra = '') => pool.query(`UPDATE requests SET updated_at = now() - make_interval(mins => $2) ${extra} WHERE id = $1`, [towels.id, minutes]);
+  const isTowels = (level) => (q) => q.id === towels.id && q.alert_level === level;
+  await ok('PUT', '/api/staff/settings', { token: admin, body: { escalate_after_minutes: 10, finish_after_minutes: 30 } });
+  assert.deepEqual(await lateFor(admin), []);
+
+  let alerts = Promise.all([nextEvent(deskS, 'request:escalated', isTowels(1), LATE), nextEvent(hkS, 'request:escalated', isTowels(1), LATE)]);
+  const notMine = noEvent(maintS, 'request:escalated', (q) => q.id === towels.id, LATE);
+  await waited(11);
+  const [late] = await alerts;
   assert.equal(late.room_number, room.number);
-  step(`request not accepted in time is flagged late and the front desk is alerted (${late.department})`);
+  assert.equal(late.why, 'Housekeeping has not accepted it');
+  assert.equal((await lateFor(admin))[0].urgent, false);
+  assert.equal((await lateFor(hk.token)).length, 1);
+  assert.equal((await lateFor(maint.token)).length, 0);
+  assert.ok((await ok('GET', '/api/staff/requests?status=late', { token: admin })).some((q) => q.id === towels.id));
+  step('nobody accepts it: the front desk and the department are alerted, and it is on the red bar');
+
+  alerts = nextEvent(hkS, 'request:escalated', isTowels(1), LATE);
+  await waited(12, ", alerted_at = now() - interval '6 minutes'");
+  await alerts;
+  alerts = nextEvent(deskS, 'request:escalated', isTowels(2), LATE);
+  await waited(21);
+  await alerts;
+  assert.equal((await lateFor(admin))[0].urgent, true);
+  step('it pings again every 5 minutes, and becomes urgent after twice the time');
+
+  await ok('PATCH', `/api/staff/requests/${towels.id}`, { token: hk.token, body: { status: 'in_progress' } });
+  assert.deepEqual(await lateFor(admin), [], 'accepting it stops the alarm');
+  const colleague = await makeStaff('housekeeping', '', 'two');
+  const colleagueS = await connect(colleague.token); sockets.push(colleagueS);
+  const colleagueQuiet = noEvent(colleagueS, 'request:escalated', isTowels(1), LATE);
+  alerts = Promise.all([nextEvent(deskS, 'request:escalated', isTowels(1), LATE), nextEvent(hkS, 'request:escalated', isTowels(1), LATE)]);
+  await waited(31);
+  assert.equal((await alerts)[0].why, 'Test housekeeping accepted it, but it is not done');
+  assert.equal((await lateFor(hk.token))[0].why, 'You accepted it, but it is not done');
+  assert.equal((await lateFor(colleague.token)).length, 0);
+  alerts = nextEvent(colleagueS, 'request:escalated', isTowels(2), LATE);
+  await waited(61);
+  await alerts;
+  await Promise.all([colleagueQuiet, notMine]);
+  assert.equal((await lateFor(colleague.token)).length, 1);
+  step('accepted but not done: pings the person who has it and the front desk, then the whole department');
+
   await ok('PATCH', `/api/staff/requests/${towels.id}`, { token: hk.token, body: { status: 'done' } });
+  assert.deepEqual(await lateFor(admin), []);
+  await ok('PUT', '/api/staff/settings', { token: admin, body: { escalate_after_minutes: 1, finish_after_minutes: originalSettings.finish_after_minutes } });
 
   // ---------- 2. In-room dining ----------
   section('2. In-room dining');
@@ -168,12 +211,23 @@ try {
   assert.equal((await call('POST', '/api/staff/dining/items', { token: kitchen.token, body: {} })).status, 403);
   step('kitchen can mark an item sold out (guest can\'t order it) but cannot edit the menu');
 
+  const slowOrder = Promise.all([deskS, kitchenS].map((s) => nextEvent(s, 'order:escalated', (o) => o.id === order.id, LATE)));
+  const hkNotTold = noEvent(hkS, 'order:escalated', (o) => o.id === order.id, LATE);
+  await pool.query("UPDATE orders SET updated_at = now() - interval '90 seconds' WHERE id = $1", [order.id]);
+  assert.equal((await slowOrder)[0].why, 'The kitchen has not started');
+  await hkNotTold;
+  assert.ok((await ok('GET', '/api/staff/late', { token: kitchen.token })).some((x) => x.page === 'orders' && x.id === order.id));
+  step('an order the kitchen does not start alerts the kitchen and the front desk');
+
   const prep = nextEvent(guestS, 'order:updated', (o) => o.id === order.id && o.status === 'preparing');
   await ok('PATCH', `/api/staff/dining/orders/${order.id}`, { token: kitchen.token, body: { status: 'preparing' } });
   await prep;
   assert.equal((await call('POST', `/api/guest/orders/${order.id}/cancel`, { token: guest })).status, 409);
   await ok('PATCH', `/api/staff/dining/orders/${order.id}`, { token: kitchen.token, body: { status: 'on_the_way' } });
   assert.equal((await call('PATCH', `/api/staff/dining/orders/${order.id}`, { token: kitchen.token, body: { status: 'preparing' } })).status, 409);
+  const slowDelivery = nextEvent(deskS, 'order:escalated', (o) => o.id === order.id && o.status === 'on_the_way', LATE);
+  await pool.query("UPDATE orders SET created_at = now() - make_interval(mins => $2) WHERE id = $1", [order.id, originalSettings.finish_after_minutes + 1]);
+  assert.equal((await slowDelivery).why, 'Not delivered yet');
   await ok('PATCH', `/api/staff/dining/orders/${order.id}`, { token: kitchen.token, body: { status: 'delivered' } });
   step('preparing -> on the way -> delivered, guest updated live; no cancelling once cooking, no going backwards');
 

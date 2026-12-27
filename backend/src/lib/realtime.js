@@ -3,6 +3,7 @@
 //   stay:<id>               -> the guest's devices for one stay
 //   hotel:<id>:staff        -> front-desk screens (admin/reception) of a hotel
 //   hotel:<id>:dept:<name>  -> department screens (housekeeping/kitchen/maintenance)
+//   hotel:<id>:member:<id>  -> one staff member's own devices
 //   hotel:<id>:all          -> every screen of a hotel (to cut a paused hotel off)
 let io = null;
 
@@ -11,6 +12,7 @@ export const setIo = (server) => { io = server; };
 export const stayChannel = (stayId) => `stay:${stayId}`;
 export const staffChannel = (hotelId) => `hotel:${hotelId}:staff`;
 export const deptChannel = (hotelId, dept) => `hotel:${hotelId}:dept:${dept}`;
+export const memberChannel = (hotelId, staffId) => `hotel:${hotelId}:member:${staffId}`;
 export const hotelChannel = (hotelId) => `hotel:${hotelId}:all`;
 
 // Sends an event to both the guest and the hotel's front desk.
@@ -29,6 +31,15 @@ export function emitOps(hotelId, dept, event, data, stayId = null) {
   let target = io.to(staffChannel(hotelId));
   if (dept && dept !== 'reception') target = target.to(deptChannel(hotelId, dept));
   if (stayId) target = target.to(stayChannel(stayId));
+  target.emit(event, data);
+}
+
+// Late work: the front desk, plus a department and/or the one person it is assigned to.
+export function emitLate(hotelId, { dept = null, staffId = null }, event, data) {
+  if (!io) return;
+  let target = io.to(staffChannel(hotelId));
+  if (dept && dept !== 'reception') target = target.to(deptChannel(hotelId, dept));
+  if (staffId) target = target.to(memberChannel(hotelId, staffId));
   target.emit(event, data);
 }
 

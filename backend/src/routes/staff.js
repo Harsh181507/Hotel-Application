@@ -14,6 +14,7 @@ import { broadcastMessage, listMessages, markRead, saveMessage } from '../lib/ch
 import { emitToStaff, endGuestSessions } from '../lib/realtime.js';
 import { ALL_ROLES, departmentOf, DEPARTMENTS } from '../lib/departments.js';
 import { getRequest, listRequests, setRequestStatus } from '../lib/requests.js';
+import { listLate } from '../lib/late.js';
 import { invalidateFaqCache } from '../lib/autopilot.js';
 import { subscriptionOf } from '../lib/subscription.js';
 import { stayBill } from '../lib/orders.js';
@@ -259,10 +260,13 @@ const statusEnum = z.enum(['open', 'in_progress', 'done', 'cancelled']);
 // GET /api/staff/requests?status=open&department=kitchen
 // Department staff always get their own department's requests only.
 router.get('/requests', async (req, res) => {
-  const q = z.object({ status: statusEnum.optional(), department: z.enum(DEPARTMENTS).optional() }).parse(req.query);
+  const q = z.object({ status: z.enum(['open', 'in_progress', 'done', 'cancelled', 'late']).optional(), department: z.enum(DEPARTMENTS).optional() }).parse(req.query);
   const department = departmentOf(req.user) ?? q.department ?? null;
   res.json(await listRequests(req.user.hotelId, { status: q.status ?? null, department }));
 });
+
+// GET /api/staff/late  -> everything that is late right now, for the red bar on the staff screens.
+router.get('/late', async (req, res) => res.json(await listLate(req.user)));
 
 // PATCH /api/staff/requests/:id  { status }  ("in_progress" = accept: it becomes yours)
 // The guest gets an automatic chat message about every change.
@@ -333,7 +337,7 @@ router.delete('/faqs/:id', desk, async (req, res) => {
 
 // ---------- Hotel settings (admin) ----------
 
-const SETTINGS_COLUMNS = `name, autopilot_mode, night_start, night_end, timezone, escalate_after_minutes, require_inspection,
+const SETTINGS_COLUMNS = `name, autopilot_mode, night_start, night_end, timezone, escalate_after_minutes, finish_after_minutes, require_inspection,
   payment_qr_image_id, upi_id, payee_name, gstin, tax_food_pct::float AS tax_food_pct, tax_vehicle_pct::float AS tax_vehicle_pct,
   tax_other_pct::float AS tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes, review_url`;
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use HH:MM, e.g. 22:00');
@@ -374,6 +378,7 @@ const settingsSchema = z.object({
     try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; }
   }, 'unknown time zone'),
   escalate_after_minutes: z.number().int().min(1).max(240),
+  finish_after_minutes: z.number().int().min(1).max(1440),
   require_inspection: z.boolean(),
   // How guests pay: the hotel's UPI QR picture (uploaded like a menu photo) and/or UPI ID.
   payment_qr_image_id: z.number().int().positive().nullable(),
