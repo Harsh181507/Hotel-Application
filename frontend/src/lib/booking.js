@@ -116,3 +116,21 @@ export const PAYMENT_METHOD = { upi: 'UPI', cash: 'Cash', card: 'Card', advance:
 /** upi://pay link: opens the guest's UPI app with the amount filled in. Also what the QR holds. */
 export const upiLink = ({ upiId, payeeName }, amountPaise, note) =>
   `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${(amountPaise / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
+
+/**
+ * The note on a UPI payment, so both sides can see what it was for: "Room 101 - 2 Tea, 1 Dosa +2 more".
+ * UPI allows about 50 plain letters; the place always comes first, then as many items as fit.
+ */
+export function payNote(place, items = []) {
+  const clean = (t) => String(t ?? '').replace(/[–−]/g, '-').replace(/[^A-Za-z0-9 .,:-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const names = items.map(clean).filter((t) => /[A-Za-z]/.test(t)), start = clean(place).slice(0, 30).trim();
+  for (let n = names.length; n > 0; n--) {
+    const note = `${start} - ${names.slice(0, n).join(', ')}${n < names.length ? ` +${names.length - n} more` : ''}`;
+    if (note.length <= 50) return note;
+  }
+  return names.length ? `${start} - ${names[0]}`.slice(0, 50).trim() : start;
+}
+
+/** Payment note for these bill items. Room service shows its dishes, e.g. "2 Tea". */
+export const roomNote = (roomNumber, items) => payNote(`Room ${roomNumber}`, items.filter((i) => i.kind !== 'discount')
+  .flatMap((i) => (i.kind === 'room_service' ? i.description.replace(/^[^:]*:\s*/, '').split(', ') : [i.description])));

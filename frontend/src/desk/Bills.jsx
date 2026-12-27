@@ -3,7 +3,7 @@ import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Banknote, Check, Plus, Printer, Receipt, Undo2, X } from 'lucide-react';
 import { rupees } from '../lib/money.js';
 import { useSocketEvents } from '../lib/useSocket.js';
-import { CHARGE_KIND, PAY_STATUS, PAYMENT_METHOD } from '../lib/booking.js';
+import { CHARGE_KIND, PAY_STATUS, PAYMENT_METHOD, roomNote } from '../lib/booking.js';
 import { ago, dayLabel, timeLabel } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
@@ -353,7 +353,7 @@ function PaymentModal({ call, bill, chargeIds, onClose, onDone }) {
         </div>
         {method === 'upi' && (
           bill.hotel.upiId
-            ? <UpiQr payment={bill.hotel} amount={amount} note={`Room ${bill.stay.roomNumber} bill`} />
+            ? <UpiQr payment={bill.hotel} amount={amount} note={roomNote(bill.stay.roomNumber, chargeIds.length ? items : bill.items.filter((i) => i.status === 'unpaid'))} />
             : <p className="muted small">Add your UPI ID in Settings to show a QR with the exact amount here.</p>
         )}
         <Field label="Note (optional)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></Field>

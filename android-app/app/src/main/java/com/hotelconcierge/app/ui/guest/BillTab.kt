@@ -73,6 +73,7 @@ import com.hotelconcierge.app.ui.common.PrimaryButton
 import com.hotelconcierge.app.ui.common.SecondaryButton
 import com.hotelconcierge.app.ui.common.SectionLabel
 import com.hotelconcierge.app.ui.common.UpiQr
+import com.hotelconcierge.app.ui.roomNote
 import com.hotelconcierge.app.ui.rupees
 import com.hotelconcierge.app.ui.staff.rememberToast
 import com.hotelconcierge.app.ui.theme.HC
@@ -80,7 +81,7 @@ import com.hotelconcierge.app.ui.upiUri
 import kotlinx.coroutines.launch
 
 /** [whole]: paying the full bill, so chargeIds are the items the guest saw. */
-private data class Paying(val amountPaise: Int, val chargeIds: List<Int>, val whole: Boolean = false)
+private data class Paying(val amountPaise: Int, val chargeIds: List<Int>, val note: String, val whole: Boolean = false)
 
 /** The guest's room bill: every item with Paid / Checking / Unpaid, and paying with the hotel's UPI QR. */
 @Composable
@@ -113,7 +114,7 @@ fun BillTab(session: Session.Guest, info: GuestInfo?) {
                     Text(if (settled) "All paid" else rupees(maxOf(0, b.balancePaise)), fontFamily = FontFamily.Serif, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (settled) "Thank you!" else "to pay", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                 }
-                if (b.dueNowPaise > 0 && canPay) PrimaryButton("Pay ${rupees(b.dueNowPaise)}", { paying = Paying(b.dueNowPaise, b.items.filter { !it.locked }.map { it.id }, whole = true) })
+                if (b.dueNowPaise > 0 && canPay) PrimaryButton("Pay ${rupees(b.dueNowPaise)}", { paying = b.items.filter { !it.locked }.let { open -> Paying(b.dueNowPaise, open.map { it.id }, roomNote(session.roomNumber, open), whole = true) } })
             }
             if (b.pendingPaise > 0) { Spacer(Modifier.height(10.dp)); InfoText("You told us you paid ${rupees(b.pendingPaise)}. The front desk is checking it.") }
             if (b.dueNowPaise > 0 && !canPay) Text("Please pay at the front desk before you check out.", color = HC.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
@@ -128,7 +129,7 @@ fun BillTab(session: Session.Guest, info: GuestInfo?) {
                             if (i > 0) HorizontalDivider(color = HC.Border)
                             BillItemRow(item) {
                                 if (item.status == "unpaid" && canPay && b.dueNowPaise > 0) {
-                                    TextButton(onClick = { paying = Paying(minOf(item.totalPaise, b.dueNowPaise), listOf(item.id)) }) { Text("Pay", color = HC.Maroon) }
+                                    TextButton(onClick = { paying = Paying(minOf(item.totalPaise, b.dueNowPaise), listOf(item.id), roomNote(session.roomNumber, listOf(item))) }) { Text("Pay", color = HC.Maroon) }
                                 }
                             }
                         }
@@ -181,7 +182,7 @@ private fun PaySheet(
             Text("Pay ${rupees(paying.amountPaise)}", style = MaterialTheme.typography.titleLarge)
             if (payment.upiId.isNotBlank()) {
                 PrimaryButton("Pay ${rupees(paying.amountPaise)} in my UPI app", {
-                    val intent = Intent(Intent.ACTION_VIEW, upiUri(payment, paying.amountPaise, "Room ${session.roomNumber} bill"))
+                    val intent = Intent(Intent.ACTION_VIEW, upiUri(payment, paying.amountPaise, paying.note))
                     try {
                         context.startActivity(Intent.createChooser(intent, "Pay with"))
                     } catch (_: ActivityNotFoundException) {
@@ -191,7 +192,7 @@ private fun PaySheet(
             }
             if (payment.upiId.isNotBlank()) {
                 Text("or scan from another phone", color = HC.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
-                UpiQr(payment, paying.amountPaise, "Room ${session.roomNumber} bill", Modifier.align(Alignment.CenterHorizontally))
+                UpiQr(payment, paying.amountPaise, paying.note, Modifier.align(Alignment.CenterHorizontally))
             } else payment.qrImageId?.let { id ->
                 Text("Scan this QR with any UPI app and enter ${rupees(paying.amountPaise)}:", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                 AsyncImage(

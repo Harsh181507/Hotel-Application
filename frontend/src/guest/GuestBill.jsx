@@ -3,7 +3,7 @@ import { CheckCircle2, Copy, Download, Receipt, Smartphone, Wallet } from 'lucid
 import { imageUrl } from '../lib/api.js';
 import { rupees } from '../lib/money.js';
 import { useSocketEvents } from '../lib/useSocket.js';
-import { CHARGE_KIND, PAY_STATUS, PAYMENT_METHOD, upiLink } from '../lib/booking.js';
+import { CHARGE_KIND, PAY_STATUS, PAYMENT_METHOD, roomNote, upiLink } from '../lib/booking.js';
 import { dayLabel, timeLabel } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
@@ -92,7 +92,7 @@ export default function GuestBill({ call, socket, info, active, roomNumber }) {
           amount={paying.amount}
           chargeIds={paying.chargeIds}
           whole={Boolean(paying.whole)}
-          roomNumber={roomNumber}
+          note={roomNote(roomNumber, bill.items.filter((i) => paying.chargeIds.includes(i.id)))}
           onClose={() => setPaying(null)}
           onSent={(next) => { setBill(next); setPaying(null); toast('Thank you! The front desk will confirm your payment.', 'success'); }}
         />
@@ -120,11 +120,10 @@ export function BillTotals({ bill }) {
   );
 }
 
-function PaySheet({ call, payment, amount, chargeIds, whole, roomNumber, onClose, onSent }) {
+function PaySheet({ call, payment, amount, chargeIds, whole, note, onClose, onSent }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const onPhone = /Android|iPhone|iPad/i.test(navigator.userAgent);
-  const note = `Room ${roomNumber} bill`;
 
   const send = async () => {
     setBusy(true);

@@ -138,3 +138,22 @@ fun upiUri(payment: PaymentInfo, amountPaise: Int, note: String): Uri = Uri.Buil
 
 /** "2.5" -> "2.5", "5.0" -> "5" (for GST rates) */
 fun pct(value: Double): String = if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+
+/**
+ * The note on a UPI payment, so both sides can see what it was for: "Room 101 - 2 Tea, 1 Dosa +2 more".
+ * UPI allows about 50 plain letters; the place always comes first, then as many items as fit. Same rule as on the website.
+ */
+fun payNote(place: String, items: List<String> = emptyList()): String {
+    fun clean(t: String) = t.replace(Regex("[–−]"), "-").replace(Regex("[^A-Za-z0-9 .,:-]"), " ").replace(Regex("\\s+"), " ").trim()
+    val names = items.map(::clean).filter { t -> t.any { it in 'a'..'z' || it in 'A'..'Z' } }
+    val start = clean(place).take(30).trim()
+    for (n in names.size downTo 1) {
+        val note = "$start - ${names.take(n).joinToString(", ")}${if (n < names.size) " +${names.size - n} more" else ""}"
+        if (note.length <= 50) return note
+    }
+    return if (names.isEmpty()) start else "$start - ${names[0]}".take(50).trim()
+}
+
+/** Payment note for these bill items. Room service shows its dishes, e.g. "2 Tea". */
+fun roomNote(roomNumber: String, items: List<com.hotelconcierge.app.data.BillItem>): String = payNote("Room $roomNumber", items.filter { it.kind != "discount" }
+    .flatMap { if (it.kind == "room_service") it.description.substringAfter(": ").split(", ") else listOf(it.description) })

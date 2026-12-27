@@ -84,6 +84,7 @@ import com.hotelconcierge.app.ui.common.Tone
 import com.hotelconcierge.app.ui.common.UpiQr
 import com.hotelconcierge.app.ui.dayLabel
 import com.hotelconcierge.app.ui.pct
+import com.hotelconcierge.app.ui.roomNote
 import com.hotelconcierge.app.ui.rupees
 import com.hotelconcierge.app.ui.theme.HC
 import com.hotelconcierge.app.ui.timeAgo
@@ -305,7 +306,7 @@ private fun BillDetail(stayId: Int, onBack: () -> Unit) {
         is BillDialog.Pay -> {
             val items = b.items.filter { it.id in d.chargeIds }
             val amount = if (d.chargeIds.isEmpty()) b.dueNowPaise else minOf(items.sumOf { it.totalPaise }, b.dueNowPaise)
-            PaymentDialog(amount, if (d.chargeIds.isEmpty()) "Everything still due on this bill." else items.joinToString(", ") { it.description }, b, onDismiss = { dialog = null }) { method, note ->
+            PaymentDialog(amount, if (d.chargeIds.isEmpty()) "Everything still due on this bill." else items.joinToString(", ") { it.description }, b, items.ifEmpty { b.items.filter { it.status == "unpaid" } }, onDismiss = { dialog = null }) { method, note ->
                 post("/api/staff/billing/stays/$stayId/payments", jsonOf("method" to method, "chargeIds" to d.chargeIds, "note" to note), "${rupees(amount)} received")
             }
         }
@@ -374,7 +375,7 @@ private fun AdvanceDialog(onDismiss: () -> Unit, onSave: (amountPaise: Int, note
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PaymentDialog(amountPaise: Int, what: String, bill: RoomBill, onDismiss: () -> Unit, onSave: (method: String, note: String) -> Unit) {
+private fun PaymentDialog(amountPaise: Int, what: String, bill: RoomBill, items: List<BillItem>, onDismiss: () -> Unit, onSave: (method: String, note: String) -> Unit) {
     var method by remember { mutableStateOf("cash") }
     var note by remember { mutableStateOf("") }
     AlertDialog(
@@ -390,7 +391,7 @@ private fun PaymentDialog(amountPaise: Int, what: String, bill: RoomBill, onDism
                     if (bill.hotel.upiId.isBlank()) {
                         Text("Add your UPI ID in Settings to show a QR with the exact amount here.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                     } else {
-                        UpiQr(PaymentInfo(upiId = bill.hotel.upiId, payeeName = bill.hotel.payeeName), amountPaise, "Room ${bill.stay.roomNumber} bill", Modifier.fillMaxWidth(), size = 200.dp)
+                        UpiQr(PaymentInfo(upiId = bill.hotel.upiId, payeeName = bill.hotel.payeeName), amountPaise, roomNote(bill.stay.roomNumber, items), Modifier.fillMaxWidth(), size = 200.dp)
                     }
                 }
                 Field(note, { note = it.take(200) }, "Note (optional)")
