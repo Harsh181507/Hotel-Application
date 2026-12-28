@@ -108,6 +108,7 @@ router.get('/hotels', async (_req, res) => {
   const { rows: [{ pending }] } = await query('SELECT count(*)::int AS pending FROM stays WHERE backed_up_at IS NULL');
   res.json({
     graceDays: GRACE_DAYS,
+    canSetLogin: true,
     hotels: rows.map(shape),
     // Guest list copy in Google Sheets (jobs/retention.js).
     backup: { ...backupStatus, pending, serviceAccount: serviceAccountEmail, chatKeepHours: CHAT_KEEP_HOURS },
@@ -248,6 +249,43 @@ router.patch('/hotels/:id', async (req, res) => {
   });
   enforce(hotel);
   res.json(hotel);
+});
+
+// PUT /api/owner/hotels/:id/login  { login, password? }
+// A new login name or password for the hotel's admin, for example when they forgot it.
+router.put('/hotels/:id/login', async (req, res) => {
+  const id = hotelId(req);
+  const b = z.object({
+    login: z.string().trim().toLowerCase().regex(/^[a-z0-9._@+-]{3,100}$/, 'use 3-100 letters, digits, dots or @'),
+    password: z.string().min(8).max(200).optional(),
+  }).parse(req.body);
+  const hash = b.password ? await bcrypt.hash(b.password, 10) : null;
+  let adminId;
+  try {
+    adminId = await transaction(async (db) => {
+      // The same admin as the one the owner page shows.
+      const { rows: [me] } = await db.query("SELECT id, email FROM staff WHERE hotel_id = $1 AND role = 'admin' ORDER BY id LIMIT 1 FOR UPDATE", [id]);
+      if (!me) throw notFound('Hotel not found');
+      await db.query(
+        `UPDATE staff SET email = $2, active = true, password_hash = COALESCE($3, password_hash)
+          WHERE id = $1`,
+        [me.id, b.login, hash],
+      );
+      const what = [b.login !== me.email && `Admin login ${me.email} → ${b.login}`, hash && 'New admin password'].filter(Boolean).join(' · ');
+      if (what) {
+        await db.query(
+          `INSERT INTO subscription_log (hotel_id, kind, note, prev_paid_until, new_paid_until)
+           SELECT id, 'plan_change', $2, paid_until, paid_until FROM hotels WHERE id = $1`,
+          [id, what],
+        );
+      }
+      return me.id;
+    });
+  } catch (err) {
+    if (err.code === '23505') throw new HttpError(409, 'That admin login is already used by another account');
+    throw err;
+  }
+  res.json({ ok: true, adminId });
 });
 
 const LOG_SELECT = `
