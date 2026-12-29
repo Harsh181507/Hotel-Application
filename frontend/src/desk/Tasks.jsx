@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, XCircle, RotateCcw, Hand, AlarmClock, UserRound } from 'lucide-react';
+import { CheckCircle2, XCircle, RotateCcw, Hand, AlarmClock, UserRound, UserPlus, Ban, MessageSquareText } from 'lucide-react';
 import { useSocketEvents } from '../lib/useSocket.js';
-import { DEPARTMENTS, isDeskRole, requestType, STATUS } from '../lib/requestTypes.js';
+import { canAssign, DEPARTMENTS, isDeskRole, requestType, STATUS } from '../lib/requestTypes.js';
 import { timeAgo } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
+import { AssignSheet, DeclineSheet, ModeSwitch } from './HkParts.jsx';
 
 const FILTERS = [
   { key: 'open', label: 'New' },
@@ -16,8 +17,11 @@ const FILTERS = [
 
 // Guest requests routed to departments. Department staff only ever get
 // their own department's tasks (the server enforces it).
-export default function Tasks({ call, socket, role, staffId }) {
+export default function Tasks({ call, socket, role, staffId, hk, onHk }) {
   const desk = isDeskRole(role);
+  const manager = role === 'hk_manager';
+  const [giving, setGiving] = useState(null);
+  const [declining, setDeclining] = useState(null);
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState('open');
   // The red bar links here with ?show=late.
@@ -36,7 +40,7 @@ export default function Tasks({ call, socket, role, staffId }) {
 
   useEffect(() => { load(); }, [load]);
   useSocketEvents(socket, {
-    'request:new': load, 'request:updated': load, 'request:escalated': load, connect: load,
+    'request:new': load, 'request:updated': load, 'request:escalated': load, 'hk:changed': load, connect: load,
   }, [load]);
 
   const setStatus = async (r, status, verb) => {
@@ -51,7 +55,8 @@ export default function Tasks({ call, socket, role, staffId }) {
 
   return (
     <div className="page">
-      <h1 className="page-title">{desk ? 'Tasks' : `${DEPARTMENTS[role]} tasks`}</h1>
+      <h1 className="page-title">{desk ? 'Tasks' : manager ? 'Guest requests' : `${DEPARTMENTS[role]} tasks`}</h1>
+      {manager && <ModeSwitch call={call} hk={hk} onHk={onHk} />}
       <div className="chips">
         {FILTERS.map((f) => (
           <button key={f.key} className={`chip ${filter === f.key ? 'chip-active' : ''}`} onClick={() => setFilter(f.key)}>{f.label}</button>
@@ -71,8 +76,11 @@ export default function Tasks({ call, socket, role, staffId }) {
       <div className="request-grid">
         {items?.map((r) => {
           const t = requestType(r.type);
-          const late = r.escalated_at && (r.status === 'open' || r.status === 'in_progress');
+          const late = (r.escalated_at || (manager && r.hk_late_at)) && (r.status === 'open' || r.status === 'in_progress');
           const mine = r.assigned_to === staffId;
+          const active = r.status === 'open' || r.status === 'in_progress';
+          const givable = active && r.department === 'housekeeping' && canAssign(role);
+          const waiting = r.status === 'open' && r.assigned_name;
           return (
             <div key={r.id} className={`request-card ${late ? 'late' : ''}`}>
               <div className="request-top">
@@ -86,21 +94,31 @@ export default function Tasks({ call, socket, role, staffId }) {
               </div>
               {r.details && <p className="request-details">{r.details}</p>}
               {r.assigned_name && (
-                <div className="request-assigned"><UserRound size={14} /> {mine ? 'You' : r.assigned_name}</div>
+                <div className="request-assigned"><UserRound size={14} /> {mine ? 'You' : r.assigned_name}{waiting && !mine && ', has not accepted yet'}</div>
               )}
+              {active && mine && r.assign_note && <p className="hk-note"><MessageSquareText size={14} /> {r.assign_note}</p>}
+              {r.status === 'open' && r.decline_note && <p className="hk-note"><Ban size={14} /> {r.decline_note}</p>}
               <div className="request-actions">
-                {r.status === 'open' && (
-                  <button className="btn btn-primary btn-sm" onClick={() => setStatus(r, 'in_progress', 'accepted')}><Hand size={14} /> Accept</button>
+                {givable && (
+                  <button className={`btn btn-sm ${r.assigned_to ? 'btn-secondary' : 'btn-primary'}`} onClick={() => setGiving(r)}>
+                    <UserPlus size={14} /> {r.assigned_to ? 'Give to someone else' : 'Give to…'}
+                  </button>
+                )}
+                {r.status === 'open' && !manager && (
+                  <button className={`btn btn-sm ${givable ? 'btn-secondary' : 'btn-primary'}`} onClick={() => setStatus(r, 'in_progress', 'accepted')}><Hand size={14} /> Accept</button>
                 )}
                 {(r.status === 'open' || r.status === 'in_progress') && (
                   <button className={`btn btn-sm ${r.status === 'in_progress' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setStatus(r, 'done', 'done')}>
                     <CheckCircle2 size={14} /> Done
                   </button>
                 )}
-                {desk && (r.status === 'open' || r.status === 'in_progress') && (
+                {role === 'housekeeping' && mine && active && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => setDeclining(r)}><Ban size={14} /> Can’t do it</button>
+                )}
+                {(desk || manager) && active && (
                   <button className="btn btn-ghost btn-sm" onClick={() => setStatus(r, 'cancelled', 'cancelled')}><XCircle size={14} /> Cancel</button>
                 )}
-                {desk && (r.status === 'done' || r.status === 'cancelled') && (
+                {(desk || manager) && (r.status === 'done' || r.status === 'cancelled') && (
                   <button className="btn btn-ghost btn-sm" onClick={() => setStatus(r, 'open', 'reopened')}><RotateCcw size={14} /> Reopen</button>
                 )}
               </div>
@@ -108,6 +126,13 @@ export default function Tasks({ call, socket, role, staffId }) {
           );
         })}
       </div>
+      {giving && (
+        <AssignSheet call={call} title={`Room ${giving.room_number}: ${requestType(giving.type).label}`} detail={giving.details} floor={giving.floor}
+          not={giving.declined_by} current={giving.assigned_to} body={{ requestIds: [giving.id] }} onClose={() => setGiving(null)} onDone={load} />
+      )}
+      {declining && (
+        <DeclineSheet call={call} title={`Room ${declining.room_number}: can’t do it`} path={`/api/staff/requests/${declining.id}/decline`} onClose={() => setDeclining(null)} onDone={load} />
+      )}
     </div>
   );
 }

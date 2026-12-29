@@ -3,8 +3,11 @@
 //   stay:<id>               -> the guest's devices for one stay
 //   hotel:<id>:staff        -> front-desk screens (admin/reception) of a hotel
 //   hotel:<id>:dept:<name>  -> department screens (housekeeping/kitchen/maintenance)
+//   hotel:<id>:dept:hk_manager -> housekeeping managers (they are in dept:housekeeping as well)
 //   hotel:<id>:member:<id>  -> one staff member's own devices
 //   hotel:<id>:all          -> every screen of a hotel (to cut a paused hotel off)
+import { HK_MANAGER } from './departments.js';
+
 let io = null;
 
 export const setIo = (server) => { io = server; };
@@ -34,13 +37,15 @@ export function emitOps(hotelId, dept, event, data, stayId = null) {
   target.emit(event, data);
 }
 
-// Late work: the front desk, plus a department and/or the one person it is assigned to.
-export function emitLate(hotelId, { dept = null, staffId = null }, event, data) {
-  if (!io) return;
-  let target = io.to(staffChannel(hotelId));
-  if (dept && dept !== 'reception') target = target.to(deptChannel(hotelId, dept));
-  if (staffId) target = target.to(memberChannel(hotelId, staffId));
-  target.emit(event, data);
+// Exactly these people: the front desk, the housekeeping managers, a department, and/or some staff members.
+export function emitTo(hotelId, { desk = false, managers = false, dept = null, staffIds = [] }, event, data) {
+  const channels = [
+    desk && staffChannel(hotelId),
+    managers && deptChannel(hotelId, HK_MANAGER),
+    dept && dept !== 'reception' && deptChannel(hotelId, dept),
+    ...staffIds.map((staffId) => memberChannel(hotelId, staffId)),
+  ].filter(Boolean);
+  if (io && channels.length) io.to(channels).emit(event, data);
 }
 
 export function emitToStay(stayId, event, data) {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import {
   Inbox as InboxIcon, BedDouble, ClipboardList, BookOpen, LogOut, LogIn, ChefHat, Sparkles, UtensilsCrossed,
-  Users, Settings as SettingsIcon, BellRing, Receipt, Armchair, Car, Star, Waves, History as HistoryIcon,
+  Users, Settings as SettingsIcon, BellRing, Receipt, Armchair, Car, Star, UserCheck, Waves, History as HistoryIcon,
 } from 'lucide-react';
 import { api, createClient } from '../lib/api.js';
 import { useSession } from '../lib/session.js';
@@ -18,6 +18,8 @@ import FeedbackPage from './FeedbackPage.jsx';
 import KitchenOrders from './KitchenOrders.jsx';
 import MenuEditor from './MenuEditor.jsx';
 import Housekeeping from './Housekeeping.jsx';
+import Housekeepers from './Housekeepers.jsx';
+import { DutyBar } from './HkParts.jsx';
 import Team from './Team.jsx';
 import Settings from './Settings.jsx';
 import Bills from './Bills.jsx';
@@ -86,9 +88,10 @@ function DeskLogin({ onLogin, notice }) {
 // Which screens each role gets, in menu order. The first one is their home.
 const PAGES = {
   inbox: { label: 'Inbox', Icon: InboxIcon, roles: ['admin', 'reception'] },
-  tasks: { label: 'Tasks', Icon: ClipboardList, roles: ['admin', 'reception', 'housekeeping', 'kitchen', 'maintenance'] },
+  tasks: { label: 'Tasks', Icon: ClipboardList, roles: ['admin', 'reception', 'hk_manager', 'housekeeping', 'kitchen', 'maintenance'] },
   orders: { label: 'Orders', Icon: ChefHat, roles: ['admin', 'reception', 'kitchen'] },
-  housekeeping: { label: 'Housekeeping', Icon: Sparkles, roles: ['admin', 'reception', 'housekeeping'] },
+  housekeeping: { label: 'Housekeeping', Icon: Sparkles, roles: ['admin', 'reception', 'hk_manager', 'housekeeping'] },
+  housekeepers: { label: 'Housekeepers', Icon: UserCheck, roles: ['admin', 'reception', 'hk_manager'] },
   rooms: { label: 'Rooms', Icon: BedDouble, roles: ['admin', 'reception'] },
   bills: { label: 'Bills', Icon: Receipt, roles: ['admin', 'reception'] },
   tables: { label: 'Tables', Icon: Armchair, roles: ['admin', 'reception', 'kitchen'] },
@@ -101,8 +104,8 @@ const PAGES = {
   team: { label: 'Team', Icon: Users, roles: ['admin'] },
   settings: { label: 'Settings', Icon: SettingsIcon, roles: ['admin'] },
 };
-const HOME = { admin: 'inbox', reception: 'inbox', housekeeping: 'housekeeping', kitchen: 'orders', maintenance: 'tasks' };
-const ORDER_FOR_ROLE = { housekeeping: ['housekeeping', 'tasks'], kitchen: ['orders', 'tasks', 'tables', 'menu'] };
+const HOME = { admin: 'inbox', reception: 'inbox', hk_manager: 'tasks', housekeeping: 'housekeeping', kitchen: 'orders', maintenance: 'tasks' };
+const ORDER_FOR_ROLE = { hk_manager: ['tasks', 'housekeeping', 'housekeepers'], housekeeping: ['housekeeping', 'tasks'], kitchen: ['orders', 'tasks', 'tables', 'menu'] };
 
 function DeskShell({ session, logout }) {
   const { staff } = session;
@@ -118,6 +121,8 @@ function DeskShell({ session, logout }) {
   // The hotel's own name (Signmozo can rename it on the owner page).
   const [hotelName, setHotelName] = useState(staff.hotelName || '');
   useEffect(() => { call('/api/staff/hotel').then((h) => setHotelName(h.name)).catch(() => {}); }, [call]);
+  // Housekeeping: Auto or Manual, and (for a housekeeper) whether they are on duty.
+  const [hk, setHk] = useState({ mode: 'auto', manual: false, hasManager: false, duty: 'on' });
   const timer = useRef();
   const pendingChatAlerts = useRef(new Map());
   const can = (page) => PAGES[page].roles.includes(role);
@@ -133,8 +138,9 @@ function DeskShell({ session, logout }) {
       .then((o) => setCounts((c) => ({ ...c, orders: o.filter((x) => x.status === 'placed').length }))).catch(() => {}),
     rooms: () => can('housekeeping') && call('/api/staff/housekeeping/rooms').then((rooms) => setCounts((c) => ({
       ...c,
-      rooms: rooms.filter((r) => r.hk_status === 'dirty' && (desk || r.hk_assigned_to === staff.id)).length,
+      rooms: rooms.filter((r) => r.hk_status === 'dirty' && (desk || role === 'hk_manager' || r.hk_assigned_to === staff.id)).length,
     }))).catch(() => {}),
+    hk: () => can('housekeeping') && call('/api/staff/housekeeping/setup').then(setHk).catch(() => {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [call, desk, role, staff.id]);
   const reloadAll = useCallback(() => Object.values(loaders).forEach((load) => load()), [loaders]);
@@ -199,7 +205,9 @@ function DeskShell({ session, logout }) {
     'stay:updated': () => scheduleReload('conversations', 'rooms', 'payments', 'late'),
     'request:new': (q) => {
       scheduleReload('tasks');
-      staffAlert(`${requestType(q.type).label} · Room ${q.room_number}`, q.details || `New ${DEPARTMENTS[q.department]} task`);
+      const what = `${requestType(q.type).label} · Room ${q.room_number}`;
+      if (q.assigned_to === staff.id) staffAlert(`For you: ${what}`, [q.details, q.assign_note].filter(Boolean).join('. ') || 'Please accept it');
+      else staffAlert(what, q.decline_note || q.details || `New ${DEPARTMENTS[q.department]} task`);
     },
     'request:updated': () => scheduleReload('tasks', 'late'),
     'request:escalated': (q) => {
@@ -232,12 +240,10 @@ function DeskShell({ session, logout }) {
       if (desk) staffAlert(`Vehicle booked · Room ${v.roomNumber}`, `${v.vehicle.name || v.vehicle.type}, ${rangeLabel(v.startLocal, v.endLocal)}`);
     },
     'facility:booked': (b) => { if (desk) alertFacilityBooked(b); },
-    'room:updated': (r) => {
-      scheduleReload('rooms');
-      if (role === 'housekeeping' && r.hk_assigned_to === staff.id && r.hk_status === 'dirty' && r.hk_priority) {
-        staffAlert(`Clean room ${r.number}`, r.hk_note || 'Priority cleaning');
-      }
-    },
+    'room:updated': () => scheduleReload('rooms'),
+    // The server decides who hears this (a housekeeper or the manager).
+    'hk:alert': ({ title, body }) => { scheduleReload('tasks', 'rooms'); staffAlert(title, body); toast(`${title}. ${body}`); },
+    'hk:changed': () => scheduleReload('hk', 'tasks', 'rooms'),
     // The first connect comes right after the page loaded everything; only a
     // reconnect (after Wi-Fi drops) needs a fresh copy of every list.
     connect: () => {
@@ -295,12 +301,14 @@ function DeskShell({ session, logout }) {
       <main className="desk-main">
         <LateBar items={late} desk={desk} />
         {desk && <RenewalBanner call={call} />}
+        {role === 'housekeeping' && <DutyBar call={call} duty={hk.duty} onChange={(duty) => setHk((h) => ({ ...h, duty }))} />}
         <div className="desk-body">
         <Routes>
           {can('inbox') && <Route path="inbox" element={<Inbox call={call} socket={socket} conversations={conversations} />} />}
-          <Route path="tasks" element={<Tasks call={call} socket={socket} role={role} staffId={staff.id} />} />
+          <Route path="tasks" element={<Tasks call={call} socket={socket} role={role} staffId={staff.id} hk={hk} onHk={setHk} />} />
           {can('orders') && <Route path="orders" element={<KitchenOrders call={call} socket={socket} role={role} />} />}
-          {can('housekeeping') && <Route path="housekeeping" element={<Housekeeping call={call} socket={socket} role={role} staffId={staff.id} />} />}
+          {can('housekeeping') && <Route path="housekeeping" element={<Housekeeping call={call} socket={socket} role={role} staffId={staff.id} hk={hk} onHk={setHk} />} />}
+          {can('housekeepers') && <Route path="housekeepers" element={<Housekeepers call={call} socket={socket} hk={hk} onHk={setHk} />} />}
           {can('rooms') && <Route path="rooms" element={<Rooms call={call} socket={socket} isAdmin={role === 'admin'} />} />}
           {can('bills') && <Route path="bills/*" element={<Bills call={call} socket={socket} />} />}
           {can('tables') && <Route path="tables" element={<TableBookings call={call} socket={socket} canManage={desk} />} />}

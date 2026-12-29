@@ -8,6 +8,7 @@ import Field from '../components/Field.jsx';
 const ROLE_HELP = {
   admin: 'Everything, including team and settings',
   reception: 'Chats, rooms, check-in, tasks, orders, menu, answers',
+  hk_manager: 'Gives housekeeping jobs to people and checks rooms. No chats, bills or settings',
   housekeeping: 'Their rooms to clean + housekeeping tasks (towels, cleaning)',
   kitchen: 'Kitchen orders screen, sold-out switches, food tasks',
   maintenance: 'Repair tasks only (AC, lights, plumbing…)',

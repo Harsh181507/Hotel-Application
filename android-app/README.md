@@ -12,11 +12,12 @@ It talks to the same server as the website (`../backend`).
   | Role | Tabs |
   |---|---|
   | Admin / Front desk | Inbox, Tasks, Orders, Cleaning, More (Rooms & check-in, Bills & payments, Table bookings, Vehicles, Pool gym & spa, Menu, Answers, Team\*, Settings\*) |
+  | Housekeeping manager | Tasks, Cleaning, Team (housekeepers and daily report) |
   | Housekeeping | My rooms, Tasks |
   | Kitchen | Orders, Tasks, Menu (sold-out switches), More (Table bookings) |
   | Maintenance | Tasks |
 
-  \* admin only. While logged in, an **"On duty"** notification keeps the app connected, so new chats, tasks,
+  \* admin only. While logged in, an **"Alerts on"** notification keeps the app connected, so new chats, tasks,
   orders and late warnings ring the phone even when the app is closed. Logging out stops it.
 - **Rooms:** check guests in (Guest ID suggested from the name), show the one-time access code, make a new code,
   check out with the final bill, and show/share the room's QR code (made on the phone).

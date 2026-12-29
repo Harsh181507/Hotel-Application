@@ -10,6 +10,10 @@ Hotel guest app + staff app:
   pinged again. Accepted but not done (default 45 minutes): the person who has it is pinged too. After twice the time: urgent.
 - **In-room dining**: menu with photos, cart, kitchen screen, live order status, running bill.
 - **Housekeeping board**: Dirty → Cleaning → Ready, "Do not disturb", automatic assignment by floor.
+- **Housekeeping manager** (optional login, housekeeping only): an Auto / Manual switch. Auto rings every housekeeper on
+  duty and the first to accept takes the job. Manual rings the manager, who gives it to one housekeeper by name; only that
+  person is rung. Nobody chosen in 3 minutes: the app chooses. Housekeepers set On duty / Break / Off duty and can hand a job
+  back with a reason; the manager checks cleaned rooms and sees a daily report. Guests see "Ravi is coming" (Settings).
 - **Restaurant table booking**: guests pick day, time and party size; confirmed instantly if a table is free.
 - **Vehicle booking**: the hotel lists its cars/bikes with driver and price; guests book a time slot, taken slots show as booked.
 - **Swimming pool, gym and spa**: the hotel sets hours, slot length, how many guests fit and a price (or free); guests book a slot and any price goes on the room bill.
@@ -59,6 +63,7 @@ Stop everything: **Ctrl + C** in that window. (The database keeps running in Doc
 |---|---|
 | Admin | Everything, plus Team and Settings |
 | Front desk | Inbox (chats), Tasks, Orders, Housekeeping, Rooms, Bills, Tables, Vehicles, Pool & spa, Menu, Answers |
+| Housekeeping manager | Tasks (housekeeping only), Housekeeping, Housekeepers (who is on duty, daily report) |
 | Housekeeping | My rooms (to clean), Tasks (towels, cleaning…) |
 | Kitchen | Orders (kitchen screen), Tasks, Table bookings, Menu (sold-out switches only) |
 | Maintenance | Tasks (repairs) |
@@ -88,6 +93,7 @@ See **[DEPLOY.md](DEPLOY.md)** for step-by-step Render instructions.
 |--|--|
 | `npm test` | Logins, check-in, chat both ways, requests, check-out (11 checks) |
 | `npm run test:features` | Autopilot, department tasks and permissions, late alerts step by step, ordering, housekeeping (21 checks) |
+| `npm run test:housekeeping` | Housekeeping manager: Auto / Manual, giving jobs, handing back, 3-minute backup, report. Run it in `backend`, with the server started with `ESCALATION_INTERVAL_MS=1000` |
 | `npm run test:bookings` | Room bill with GST/discount/advance, UPI payments, table, vehicle and pool/gym/spa booking (31 checks) |
 | `npm run test:matcher` | The autopilot understands 31 real-style guest messages (English, Hinglish, Hindi, typos) |
 | `npm run test:load` | 50 guests chatting at the same time: speed, nothing lost, privacy between guests |

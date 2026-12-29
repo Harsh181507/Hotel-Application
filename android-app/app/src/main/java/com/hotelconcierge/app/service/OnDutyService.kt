@@ -11,7 +11,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.hotelconcierge.app.R
 import com.hotelconcierge.app.data.AutopilotHandled
-import com.hotelconcierge.app.data.HkRoom
+import com.hotelconcierge.app.data.HkAlert
 import com.hotelconcierge.app.data.Live
 import com.hotelconcierge.app.data.LiveEvent
 import com.hotelconcierge.app.data.Message
@@ -41,13 +41,12 @@ class OnDutyService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var listening: Job? = null
     private val pendingChatAlerts = mutableMapOf<Int, Job>()
-    private val alertedRooms = mutableSetOf<Int>()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val session = SessionStore.session.value as? Session.Staff
         val notification = NotificationCompat.Builder(this, Alerts.DUTY_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_bell)
-            .setContentTitle(session?.let { "On duty · ${it.name}" } ?: "Hotel Concierge")
+            .setContentTitle(session?.let { "Alerts on · ${it.name}" } ?: "Hotel Concierge")
             .setContentText(session?.let { "${ROLES[it.role] ?: it.role}: you'll be alerted about new work" } ?: "Logged out")
             .setOngoing(true)
             .setContentIntent(Alerts.openAppIntent(this))
@@ -106,7 +105,9 @@ class OnDutyService : Service() {
             }
             "request:new" -> {
                 val q = event.decode<ServiceRequest>() ?: return
-                alert("${requestKind(q.type).label} · Room ${q.roomNumber}", q.details.ifBlank { "New ${DEPARTMENTS[q.department]} task" })
+                val what = "${requestKind(q.type).label} · Room ${q.roomNumber}"
+                if (q.assignedTo == session.id) alert("For you: $what", listOf(q.details, q.assignNote).filter { it.isNotBlank() }.joinToString(". ").ifBlank { "Please accept it" })
+                else alert(what, q.declineNote.ifBlank { q.details }.ifBlank { "New ${DEPARTMENTS[q.department]} task" })
             }
             "request:escalated" -> {
                 val q = event.decode<ServiceRequest>() ?: return
@@ -141,13 +142,8 @@ class OnDutyService : Service() {
                 val f = event.decode<com.hotelconcierge.app.data.FacilityBooking>() ?: return
                 if (session.isDesk) alert("${f.name} booked · Room ${f.roomNumber}", "${com.hotelconcierge.app.ui.peopleLabel(f.people)}, ${com.hotelconcierge.app.ui.rangeLabel(f.startLocal, f.endLocal)}")
             }
-            "room:updated" -> {
-                val r = event.decode<HkRoom>() ?: return
-                if (session.role != "housekeeping") return
-                val needsMe = r.status == "dirty" && r.priority && r.assignedTo == session.id
-                if (needsMe && alertedRooms.add(r.id)) alert("Clean room ${r.number}", r.note.ifBlank { "Priority cleaning" })
-                if (r.status != "dirty") alertedRooms.remove(r.id)
-            }
+            // The server decides who hears this: a housekeeper or the housekeeping manager.
+            "hk:alert" -> event.decode<HkAlert>()?.let { alert(it.title, it.body) }
             "auth_failed" -> {
                 SessionStore.clear(event.data?.optString("message").orEmpty().ifBlank { "Please log in again." })
                 stopSelf()

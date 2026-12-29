@@ -28,9 +28,19 @@ export const DEPARTMENTS = {
 export const ROLES = {
   admin: 'Admin',
   reception: 'Front desk',
+  hk_manager: 'Housekeeping manager',
   housekeeping: 'Housekeeping',
   kitchen: 'Kitchen',
   maintenance: 'Maintenance',
+};
+
+// Who gives housekeeping jobs to people and checks rooms.
+export const canAssign = (role) => isDeskRole(role) || role === 'hk_manager';
+
+export const DUTY = {
+  on: { label: 'On duty', tone: 'green' },
+  break: { label: 'On a break', tone: 'amber' },
+  off: { label: 'Off duty', tone: 'grey' },
 };
 
 export const isDeskRole = (role) => role === 'admin' || role === 'reception';

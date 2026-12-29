@@ -22,7 +22,7 @@ object Live {
         "message:new", "messages:read", "typing", "autopilot:handled",
         "request:new", "request:updated", "request:escalated",
         "order:new", "order:updated", "order:escalated",
-        "room:updated", "stay:updated", "session:ended",
+        "room:updated", "stay:updated", "session:ended", "hk:alert", "hk:changed",
         "bill:updated", "payment:submitted", "table:booked", "table:updated", "vehicle:booked", "vehicle:updated", "facility:booked", "facility:updated",
     )
 

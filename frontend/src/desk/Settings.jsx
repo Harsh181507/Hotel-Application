@@ -176,8 +176,13 @@ export default function Settings({ call }) {
         <h2>Housekeeping</h2>
         <label className="check">
           <input type="checkbox" checked={s.require_inspection} onChange={(e) => set('require_inspection', e.target.checked)} />
-          Rooms must be checked by the front desk before they are ready
+          Rooms must be checked before they are ready (with a housekeeping manager on Manual they always are)
         </label>
+        <label className="check">
+          <input type="checkbox" checked={s.hk_show_name} onChange={(e) => set('hk_show_name', e.target.checked)} />
+          Guests see the first name of the housekeeper who is coming (e.g. “Ravi is coming”)
+        </label>
+        <p className="muted small">To give out jobs by hand, add a <strong>Housekeeping manager</strong> in Team. An Auto / Manual switch then appears on the Housekeeping page.</p>
       </section>
 
       <SheetCard call={call} />

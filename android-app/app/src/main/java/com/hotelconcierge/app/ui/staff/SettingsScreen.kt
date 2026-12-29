@@ -100,6 +100,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         var escalate by remember { mutableStateOf(s.escalateAfterMinutes.toString()) }
         var finish by remember { mutableStateOf(s.finishAfterMinutes.toString()) }
         var inspection by remember { mutableStateOf(s.requireInspection) }
+        var showName by remember { mutableStateOf(s.hkShowName) }
         var qrId by remember { mutableStateOf(s.paymentQrImageId) }
         var upiId by remember { mutableStateOf(s.upiId) }
         var payee by remember { mutableStateOf(s.payeeName) }
@@ -247,9 +248,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Check rooms before they're ready")
-                            Text("A cleaned room waits for the front desk to approve it", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+                            Text("A cleaned room waits until somebody approves it. With a housekeeping manager on Manual it always does.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(inspection, { inspection = it }, colors = SwitchDefaults.colors(checkedTrackColor = HC.Green))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Guests see who is coming")
+                            Text("The housekeeper's first name, e.g. “Ravi is coming”", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(showName, { showName = it }, colors = SwitchDefaults.colors(checkedTrackColor = HC.Green))
                     }
                 }
             }
@@ -262,7 +270,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             "/api/staff/settings",
                             jsonOf(
                                 "name" to name.trim(), "autopilot_mode" to mode, "night_start" to nightStart, "night_end" to nightEnd,
-                                "timezone" to timezone.trim(), "escalate_after_minutes" to minutes, "finish_after_minutes" to finishMinutes, "require_inspection" to inspection,
+                                "timezone" to timezone.trim(), "escalate_after_minutes" to minutes, "finish_after_minutes" to finishMinutes, "require_inspection" to inspection, "hk_show_name" to showName,
                                 "payment_qr_image_id" to qrId, "upi_id" to upiId, "payee_name" to payee.trim(), "gstin" to gstin,
                                 "tax_food_pct" to taxes[0], "tax_vehicle_pct" to taxes[1], "tax_other_pct" to taxes[2],
                                 "restaurant_open" to restOpen, "restaurant_close" to restClose, "table_booking_minutes" to hold,

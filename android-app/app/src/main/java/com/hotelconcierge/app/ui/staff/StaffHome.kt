@@ -89,11 +89,13 @@ private val TAB = mapOf(
     "tasks" to StaffTab("tasks", "Tasks", Icons.AutoMirrored.Outlined.Assignment),
     "orders" to StaffTab("orders", "Orders", Icons.Outlined.Restaurant),
     "housekeeping" to StaffTab("housekeeping", "Rooms", Icons.Outlined.CleaningServices),
+    "people" to StaffTab("people", "Team", Icons.Outlined.Groups),
     "menu" to StaffTab("menu", "Menu", Icons.AutoMirrored.Outlined.MenuBook),
     "more" to StaffTab("more", "More", Icons.Outlined.MoreHoriz),
 )
 
 private fun tabsFor(role: String) = when (role) {
+    "hk_manager" -> listOf("tasks", "housekeeping", "people", "more")
     "housekeeping" -> listOf("housekeeping", "tasks", "more")
     "kitchen" -> listOf("orders", "tasks", "menu", "more")
     "maintenance" -> listOf("tasks", "more")
@@ -143,8 +145,8 @@ fun StaffHome(session: Session.Staff) {
                 unread = if (session.isDesk) runCatching { Api.get<List<Conversation>>("/api/staff/conversations").sumOf { it.unread } }.getOrDefault(counts.unread) else 0,
                 tasks = runCatching { Api.get<List<ServiceRequest>>("/api/staff/requests?status=open").size }.getOrDefault(counts.tasks),
                 orders = if (session.isDesk || session.role == "kitchen") runCatching { Api.get<List<Order>>("/api/staff/dining/orders").count { it.status == "placed" } }.getOrDefault(counts.orders) else 0,
-                rooms = if (session.isDesk || session.role == "housekeeping") runCatching {
-                    Api.get<List<HkRoom>>("/api/staff/housekeeping/rooms").count { it.status == "dirty" && (session.isDesk || it.assignedTo == session.id || it.assignedTo == null) }
+                rooms = if (session.canAssign || session.role == "housekeeping") runCatching {
+                    Api.get<List<HkRoom>>("/api/staff/housekeeping/rooms").count { it.status == "dirty" && (session.canAssign || it.assignedTo == session.id) }
                 }.getOrDefault(counts.rooms) else 0,
                 payments = if (session.isDesk) runCatching {
                     Api.get<List<com.hotelconcierge.app.data.PendingPayment>>("/api/staff/billing/payments/pending").size
@@ -182,6 +184,7 @@ fun StaffHome(session: Session.Staff) {
                     "tasks" -> TasksScreen(session, lateTaps)
                     "orders" -> KitchenOrdersScreen(session)
                     "housekeeping" -> HousekeepingScreen(session)
+                    "people" -> HousekeepersScreen()
                     "menu" -> MenuEditorScreen(session)
                     else -> MoreScreen(session, counts.payments, onOpen = { route = StaffRoute.Page(it) })
                 }
@@ -201,7 +204,7 @@ fun StaffHome(session: Session.Staff) {
                         "more" -> counts.payments
                         else -> 0
                     }
-                    val label = if (key == "housekeeping" && session.isDesk) "Cleaning" else t.label
+                    val label = if (key == "housekeeping" && session.canAssign) "Cleaning" else t.label
                     NavigationBarItem(
                         selected = tab == key,
                         onClick = { tab = key },
@@ -250,6 +253,7 @@ private fun StaffPage(key: String, session: Session.Staff, onBack: () -> Unit, o
         "facilities" -> FacilitiesScreen(onBack)
         "menu" -> MenuEditorScreen(session, onBack)
         "answers" -> AnswersEditorScreen(onBack)
+        "people" -> HousekeepersScreen(onBack)
         "team" -> TeamScreen(session, onBack)
         "settings" -> SettingsScreen(onBack)
     }
@@ -268,6 +272,7 @@ private fun MoreScreen(session: Session.Staff, pendingPayments: Int, onOpen: (St
             add(MoreEntry("vehicles", "Vehicles", "Vehicle bookings, your cars and drivers", Icons.Outlined.DirectionsCar))
             add(MoreEntry("facilities", "Pool, gym & spa", "Slot bookings, timings and prices", Icons.Outlined.Pool))
             add(MoreEntry("menu", "Menu", "In-room dining items, prices and photos", Icons.AutoMirrored.Outlined.MenuBook))
+            add(MoreEntry("people", "Housekeepers", "Who is on duty, daily report", Icons.Outlined.CleaningServices))
             add(MoreEntry("answers", "Answers", "Wi-Fi, timings, nearby places (the autopilot uses these)", Icons.Outlined.RoomService))
         }
         if (session.role == "kitchen") add(MoreEntry("tables", "Table bookings", "Restaurant bookings for the day", Icons.Outlined.TableRestaurant))
@@ -311,7 +316,7 @@ private fun MoreScreen(session: Session.Staff, pendingPayments: Int, onOpen: (St
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HC.GreenSoft).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.NotificationsActive, null, tint = HC.GreenDark)
                 Spacer(Modifier.width(10.dp))
-                Text("On duty: new work alerts this phone even when the app is closed, until you log out.", color = HC.GreenDark, style = MaterialTheme.typography.bodySmall)
+                Text("Alerts are on: new work rings this phone even when the app is closed, until you log out.", color = HC.GreenDark, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(16.dp))
             HorizontalDivider(color = HC.Border)

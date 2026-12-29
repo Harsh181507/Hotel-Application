@@ -15,6 +15,9 @@ import { emitToStaff, endGuestSessions } from '../lib/realtime.js';
 import { ALL_ROLES, departmentOf, DEPARTMENTS } from '../lib/departments.js';
 import { getRequest, listRequests, setRequestStatus } from '../lib/requests.js';
 import { listLate } from '../lib/late.js';
+import { declineJob, handOverWaiting, releaseJobsOf } from '../lib/assign.js';
+import { housekeepingSetup } from '../lib/duty.js';
+import { declineReason } from './housekeeping.js';
 import { invalidateFaqCache } from '../lib/autopilot.js';
 import { subscriptionOf } from '../lib/subscription.js';
 import { stayBill } from '../lib/orders.js';
@@ -277,7 +280,7 @@ const statusEnum = z.enum(['open', 'in_progress', 'done', 'cancelled']);
 router.get('/requests', async (req, res) => {
   const q = z.object({ status: z.enum(['open', 'in_progress', 'done', 'cancelled', 'late']).optional(), department: z.enum(DEPARTMENTS).optional() }).parse(req.query);
   const department = departmentOf(req.user) ?? q.department ?? null;
-  res.json(await listRequests(req.user.hotelId, { status: q.status ?? null, department }));
+  res.json(await listRequests(req.user.hotelId, { status: q.status ?? null, department, user: req.user }));
 });
 
 // GET /api/staff/late  -> everything that is late right now, for the red bar on the staff screens.
@@ -292,13 +295,26 @@ router.patch('/requests/:id', async (req, res) => {
   const myDept = departmentOf(req.user);
   if (!existing || (myDept && existing.department !== myDept)) throw notFound('Request not found');
 
-  const request = await setRequestStatus(req.user.hotelId, requestId, status, { staffId: req.user.id });
+  // A housekeeper only works on their own jobs, or in auto on one that is still free.
+  const housekeeper = req.user.role === 'housekeeping';
+  if (housekeeper && existing.assigned_to !== req.user.id && !['done', 'cancelled'].includes(existing.status)) {
+    const { manual } = await housekeepingSetup(req.user.hotelId);
+    if (manual && !existing.assigned_to) throw new HttpError(409, 'The housekeeping manager gives out this job');
+    if (existing.assigned_to && (manual || existing.status === 'open')) throw new HttpError(409, `${existing.assigned_name} already has this job`);
+  }
+  const request = await setRequestStatus(req.user.hotelId, requestId, status, { staffId: req.user.id, unlessTaken: housekeeper && status === 'in_progress' });
   // Finishing a cleaning request also marks the room clean on the board.
   if (request.type === 'housekeeping' && status === 'done') {
     const { rows: [stay] } = await query('SELECT room_id FROM stays WHERE id = $1', [request.stay_id]);
     if (stay) await completeRoomCleaning(req.user.hotelId, stay.room_id, { staffId: req.user.id });
   }
   res.json(request);
+});
+
+// POST /api/staff/requests/:id/decline  { reason }  -> "Can't do it": back to the manager, or to the others
+router.post('/requests/:id/decline', requireRoles('housekeeping'), async (req, res) => {
+  await declineJob(req.user, { requestId: id.parse(req.params.id), reason: declineReason.parse(req.body).reason });
+  res.json({ ok: true });
 });
 
 // ---------- Local answers (FAQs) ----------
@@ -355,7 +371,7 @@ router.delete('/faqs/:id', desk, async (req, res) => {
 
 // ---------- Hotel settings (admin) ----------
 
-const SETTINGS_COLUMNS = `name, autopilot_mode, night_start, night_end, timezone, escalate_after_minutes, finish_after_minutes, require_inspection,
+const SETTINGS_COLUMNS = `name, autopilot_mode, night_start, night_end, timezone, escalate_after_minutes, finish_after_minutes, require_inspection, hk_show_name,
   payment_qr_image_id, upi_id, payee_name, gstin, tax_food_pct::float AS tax_food_pct, tax_vehicle_pct::float AS tax_vehicle_pct,
   tax_other_pct::float AS tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes, review_url`;
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use HH:MM, e.g. 22:00');
@@ -388,7 +404,7 @@ router.get('/settings', desk, async (req, res) => {
 // How each setting is called in the history.
 const SETTING_LABELS = {
   name: 'Hotel name', autopilot_mode: 'Autopilot', night_start: 'Night starts', night_end: 'Night ends', timezone: 'Time zone',
-  escalate_after_minutes: 'Late if not accepted (minutes)', finish_after_minutes: 'Late if not finished (minutes)', require_inspection: 'Rooms are checked after cleaning',
+  escalate_after_minutes: 'Late if not accepted (minutes)', finish_after_minutes: 'Late if not finished (minutes)', require_inspection: 'Rooms are checked after cleaning', hk_show_name: 'Guests see the housekeeper\'s name',
   payment_qr_image_id: 'QR picture', upi_id: 'UPI ID', payee_name: 'Name on UPI', gstin: 'GSTIN',
   tax_food_pct: 'GST on food', tax_vehicle_pct: 'GST on vehicles', tax_other_pct: 'GST on other items',
   restaurant_open: 'Restaurant opens', restaurant_close: 'Restaurant closes', table_booking_minutes: 'Table booking (minutes)', review_url: 'Review link',
@@ -408,6 +424,7 @@ const settingsSchema = z.object({
   escalate_after_minutes: z.number().int().min(1).max(240),
   finish_after_minutes: z.number().int().min(1).max(1440),
   require_inspection: z.boolean(),
+  hk_show_name: z.boolean(),
   // How guests pay: the hotel's UPI ID (the app makes the QR with the exact amount). An uploaded
   // QR picture is only used while there is no UPI ID.
   payment_qr_image_id: z.number().int().positive().nullable(),
@@ -494,6 +511,7 @@ router.patch('/users/:id', requireAdmin, async (req, res) => {
     throw new HttpError(400, 'You cannot disable or demote yourself');
   }
   const { rows: [old] } = await query('SELECT name, active, role, floors FROM staff WHERE id = $1 AND hotel_id = $2', [userId, req.user.hotelId]);
+  const before = await housekeepingSetup(req.user.hotelId);
   if (!old) throw notFound('Staff member not found');
   const { rows: [user] } = await query(
     `UPDATE staff SET
@@ -517,7 +535,12 @@ router.patch('/users/:id', requireAdmin, async (req, res) => {
   ].filter(Boolean);
   if (changes.length) await recordWork(req, 'team', 'Staff changed', [user.name, ...changes].join(', '));
   // A housekeeper who left (or changed job) hands their unfinished rooms to the others.
-  if (!user.active || user.role !== 'housekeeping') await reassignRoomsOf(req.user.hotelId, user.id);
+  if (!user.active || user.role !== 'housekeeping') {
+    await reassignRoomsOf(req.user.hotelId, user.id);
+    if (old.role === 'housekeeping') await releaseJobsOf(req.user.hotelId, user.id, user.name, { gone: true });
+  }
+  // Manual needs a manager: when the last one leaves, waiting jobs go to the housekeepers.
+  if ((await housekeepingSetup(req.user.hotelId)).manual !== before.manual) await handOverWaiting(req.user.hotelId);
   res.json(user);
 });
 

@@ -79,6 +79,11 @@ data class ServiceRequest(
     @SerialName("assigned_name") val assignedName: String? = null,
     @SerialName("alert_level") val alertLevel: Int = 0, // 1 late, 2 urgent
     val why: String = "", // only in the late alerts
+    val floor: String? = null,
+    @SerialName("assign_note") val assignNote: String = "",
+    @SerialName("decline_note") val declineNote: String = "",
+    @SerialName("declined_by") val declinedBy: List<Int> = emptyList(),
+    @SerialName("hk_late_at") val hkLateAt: String? = null, // the housekeeping manager was told it is late
 )
 
 /** One line of the red bar: work that waits too long, and who should have done it. */
@@ -170,12 +175,31 @@ data class HkRoom(
     @SerialName("hk_assigned_to") val assignedTo: Int? = null,
     @SerialName("hk_assigned_name") val assignedName: String? = null,
     @SerialName("hk_updated_at") val updatedAt: String? = null,
+    @SerialName("hk_decline_note") val declineNote: String = "",
+    @SerialName("hk_declined_by") val declinedBy: List<Int> = emptyList(),
     val dnd: Boolean = false,
     val occupied: Boolean = false,
 )
 
 @Serializable
-data class Housekeeper(val id: Int, val name: String, val floors: String = "", @SerialName("open_rooms") val openRooms: Int = 0)
+data class Housekeeper(
+    val id: Int, val name: String, val floors: String = "", val duty: String = "on", val jobs: Int = 0, val suggested: Boolean = false,
+    @SerialName("open_rooms") val openRooms: Int = 0, @SerialName("open_requests") val openRequests: Int = 0,
+)
+
+/** Auto: jobs ring everybody on duty. Manual: they ring the housekeeping manager. */
+@Serializable
+data class HkSetup(val mode: String = "auto", val manual: Boolean = false, val hasManager: Boolean = false, val duty: String = "on")
+
+@Serializable
+data class HkReportLine(
+    val id: Int, val name: String, val day: String, val rooms: Int, val requests: Int,
+    @SerialName("room_minutes") val roomMinutes: Int? = null, @SerialName("request_minutes") val requestMinutes: Int? = null,
+)
+
+/** A ring for a housekeeper or the manager, with the text to show. */
+@Serializable
+data class HkAlert(val title: String, val body: String = "")
 
 // ---------- Team & settings ----------
 
@@ -199,6 +223,7 @@ data class HotelSettings(
     @SerialName("escalate_after_minutes") val escalateAfterMinutes: Int,
     @SerialName("finish_after_minutes") val finishAfterMinutes: Int = 45,
     @SerialName("require_inspection") val requireInspection: Boolean,
+    @SerialName("hk_show_name") val hkShowName: Boolean = true,
     @SerialName("payment_qr_image_id") val paymentQrImageId: Int? = null,
     @SerialName("upi_id") val upiId: String = "",
     @SerialName("payee_name") val payeeName: String = "",

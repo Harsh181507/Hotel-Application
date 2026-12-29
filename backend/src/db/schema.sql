@@ -106,7 +106,7 @@ ALTER TABLE hotels ADD CONSTRAINT hotels_autopilot_mode_check CHECK (autopilot_m
 -- Staff roles: desk roles + department roles
 ALTER TABLE staff DROP CONSTRAINT IF EXISTS staff_role_check;
 ALTER TABLE staff ADD CONSTRAINT staff_role_check
-  CHECK (role IN ('admin', 'reception', 'housekeeping', 'kitchen', 'maintenance'));
+  CHECK (role IN ('admin', 'reception', 'hk_manager', 'housekeeping', 'kitchen', 'maintenance'));
 -- Floors a housekeeper looks after, e.g. "1,2" (used for automatic room assignment)
 ALTER TABLE staff ADD COLUMN IF NOT EXISTS floors TEXT NOT NULL DEFAULT '';
 
@@ -507,6 +507,37 @@ SELECT s.hotel_id, s.id, x.action, left(x.detail, 500), x.staff_id, x.by_guest, 
  ) x
  WHERE NOT EXISTS (SELECT 1 FROM activity_log a WHERE a.stay_id = s.id)
  ORDER BY x.at, s.id;
+
+-- ---------- Housekeeping manager (see lib/assign.js) ----------
+-- auto: a request rings every housekeeper on duty. manual: it rings the manager, who gives it to one person.
+-- Manual only counts while the hotel has an active hk_manager login.
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS hk_mode TEXT NOT NULL DEFAULT 'auto';
+ALTER TABLE hotels DROP CONSTRAINT IF EXISTS hotels_hk_mode_check;
+ALTER TABLE hotels ADD CONSTRAINT hotels_hk_mode_check CHECK (hk_mode IN ('auto', 'manual'));
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS hk_show_name BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS duty TEXT NOT NULL DEFAULT 'on';
+ALTER TABLE staff DROP CONSTRAINT IF EXISTS staff_duty_check;
+ALTER TABLE staff ADD CONSTRAINT staff_duty_check CHECK (duty IN ('on', 'break', 'off'));
+-- An open request with assigned_to set is waiting for that person to accept it.
+-- step_at: when the current wait began (for the manager, or for that person). hk_late_at: the manager was told it is late.
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS step_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS hk_late_at TIMESTAMPTZ;
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS assign_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS decline_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS declined_by INT[] NOT NULL DEFAULT '{}';
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS hk_decline_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS hk_declined_by INT[] NOT NULL DEFAULT '{}';
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS hk_started_at TIMESTAMPTZ;
+-- One line per finished room cleaning, for the daily report.
+CREATE TABLE IF NOT EXISTS hk_cleanings (
+  id           BIGSERIAL PRIMARY KEY,
+  hotel_id     INT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  room_id      INT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  staff_id     INT REFERENCES staff(id) ON DELETE SET NULL,
+  started_at   TIMESTAMPTZ,
+  finished_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hk_cleanings_day ON hk_cleanings (hotel_id, finished_at);
 
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the

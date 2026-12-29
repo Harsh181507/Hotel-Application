@@ -26,27 +26,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.KingBed
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hotelconcierge.app.data.Api
 import com.hotelconcierge.app.data.HkRoom
-import com.hotelconcierge.app.data.Housekeeper
 import com.hotelconcierge.app.data.LiveEvent
 import com.hotelconcierge.app.data.Session
 import com.hotelconcierge.app.data.decode
@@ -77,10 +76,10 @@ import com.hotelconcierge.app.ui.common.EmptyState
 import com.hotelconcierge.app.ui.common.Field
 import com.hotelconcierge.app.ui.common.HcCard
 import com.hotelconcierge.app.ui.common.HcChip
-import com.hotelconcierge.app.ui.common.InfoText
 import com.hotelconcierge.app.ui.common.Loading
 import com.hotelconcierge.app.ui.common.PrimaryButton
 import com.hotelconcierge.app.ui.common.SecondaryButton
+import com.hotelconcierge.app.ui.common.SmallButton
 import com.hotelconcierge.app.ui.common.StatusPill
 import com.hotelconcierge.app.ui.common.Tone
 import com.hotelconcierge.app.ui.theme.HC
@@ -105,7 +104,10 @@ fun HousekeepingScreen(session: Session.Staff) {
     val scope = rememberCoroutineScope()
     val toast = rememberToast()
     var rooms by remember { mutableStateOf<List<HkRoom>?>(null) }
-    var staff by remember { mutableStateOf<List<Housekeeper>>(emptyList()) }
+    val (hk, setHk) = rememberHkSetup()
+    var picked by remember { mutableStateOf<Set<Int>?>(null) } // while choosing several rooms
+    var giving by remember { mutableStateOf<Giving?>(null) }
+    var declining by remember { mutableStateOf<HkRoom?>(null) }
     var filter by remember { mutableStateOf("todo") }
     var showAll by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<HkRoom?>(null) }
@@ -113,7 +115,6 @@ fun HousekeepingScreen(session: Session.Staff) {
 
     suspend fun load() {
         rooms = runCatching { Api.get<List<HkRoom>>("/api/staff/housekeeping/rooms") }.getOrDefault(rooms ?: emptyList())
-        if (session.isDesk) runCatching { Api.get<List<Housekeeper>>("/api/staff/housekeeping/staff") }.onSuccess { staff = it }
     }
     LaunchedEffect(Unit) { load() }
     LaunchedEffect(Unit) {
@@ -123,13 +124,13 @@ fun HousekeepingScreen(session: Session.Staff) {
                     rooms = rooms?.map { if (it.id == r.id) r else it }
                     if (selected?.id == r.id) selected = r
                 }
-                "stay:updated", "connect" -> load()
+                "stay:updated", "hk:changed", "connect" -> load()
             }
         }
     }
 
-    fun setStatus(room: HkRoom, status: String) = scope.launch {
-        runCatching { Api.post<HkRoom>("/api/staff/housekeeping/rooms/${room.id}/status", jsonOf("status" to status)) }
+    fun setStatus(room: HkRoom, status: String, note: String = "") = scope.launch {
+        runCatching { Api.post<HkRoom>("/api/staff/housekeeping/rooms/${room.id}/status", jsonOf("status" to status, "note" to note)) }
             .onSuccess { r ->
                 rooms = rooms?.map { if (it.id == r.id) r else it }
                 if (selected?.id == r.id) selected = r
@@ -138,15 +139,23 @@ fun HousekeepingScreen(session: Session.Staff) {
             .onFailure { toast(it.message ?: "Failed") }
     }
 
+    giving?.let { job ->
+        AssignSheet(job, onClose = { giving = null }, onDone = { picked = null; selected = null; scope.launch { load() } })
+    }
+    declining?.let { r ->
+        DeclineSheet("Room ${r.number}: can't do it", "/api/staff/housekeeping/rooms/${r.id}/decline", onClose = { declining = null }, onDone = { scope.launch { load() } })
+    }
+
     val list = rooms
     Column(Modifier.fillMaxSize()) {
         if (list == null) return Loading()
 
-        if (!session.isDesk) {
+        if (!session.canAssign) {
+            DutyBar(hk, setHk)
             // ---------- Housekeeper: my rooms ----------
-            val mine = list.filter { it.status != "ready" && (showAll || it.assignedTo == session.id || it.assignedTo == null) }
+            val mine = list.filter { it.status != "ready" && (showAll || it.assignedTo == session.id || (it.assignedTo == null && !hk.manual)) }
                 .sortedWith(compareByDescending<HkRoom> { it.priority }.thenBy { it.number.length }.thenBy { it.number })
-            StaffHeader("My rooms", if (mine.isEmpty()) "All your rooms are clean. Great work!" else "Priority rooms are at the top")
+            StaffHeader("My rooms", if (mine.isEmpty() && hk.manual) "No rooms for you right now. The manager gives them out." else if (mine.isEmpty()) "All your rooms are clean. Great work!" else "Priority rooms are at the top")
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(showAll, { showAll = it })
                 Text("Show rooms of other housekeepers too", style = MaterialTheme.typography.bodyMedium)
@@ -168,13 +177,18 @@ fun HousekeepingScreen(session: Session.Staff) {
                             }
                             if (r.note.isNotBlank()) Text(r.note, modifier = Modifier.fillMaxWidth().background(HC.AmberSoft, RoundedCornerShape(10.dp)).padding(10.dp))
                             Spacer(Modifier.height(10.dp))
-                            when (r.status) {
+                            val locked = hk.manual && r.assignedTo != session.id
+                            if (!locked) when (r.status) {
                                 "dirty" -> PrimaryButton(
                                     if (r.dnd) "Guest asked not to disturb" else "Start cleaning", { setStatus(r, "cleaning") },
                                     enabled = !r.dnd, icon = Icons.Outlined.PlayArrow, modifier = Modifier.fillMaxWidth(),
                                 )
                                 "cleaning" -> PrimaryButton("Done cleaning", { setStatus(r, "clean") }, icon = Icons.Outlined.CheckCircle, modifier = Modifier.fillMaxWidth(), color = HC.Green)
-                                "inspect" -> Text("Waiting for the front desk to check it.", color = HC.Muted)
+                                "inspect" -> Text("Waiting for ${if (hk.hasManager) "the manager" else "the front desk"} to check it.", color = HC.Muted)
+                            }
+                            if (r.assignedTo == session.id && (r.status == "dirty" || r.status == "cleaning")) {
+                                Spacer(Modifier.height(8.dp))
+                                SecondaryButton("Can't do it", { declining = r }, modifier = Modifier.fillMaxWidth(), icon = Icons.Outlined.Block)
                             }
                         }
                     }
@@ -189,26 +203,37 @@ fun HousekeepingScreen(session: Session.Staff) {
             "Housekeeping",
             "${count("dirty")} to clean · ${count("cleaning")} cleaning · ${count("inspect")} to check · ${count("ready")} ready",
         ) { SecondaryButton("Daily round", { askDaily = true }, icon = Icons.Outlined.WbSunny) }
-        if (staff.isEmpty()) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                InfoText("Add housekeepers in More → Team (with their floors) and rooms will be given to them automatically.")
-            }
-        }
+        ModeSwitch(hk, setHk)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(listOf("todo" to "To do", "dirty" to "Dirty", "cleaning" to "Cleaning", "inspect" to "To check", "ready" to "Ready", "all" to "All")) { (k, l) ->
                 HcChip(l, filter == k, { filter = k })
             }
         }
         val visible = list.filter { if (filter == "todo") it.status != "ready" else filter == "all" || it.status == filter }
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val p = picked
+            if (p == null) SmallButton("Give several rooms", { picked = emptySet() }, Icons.Outlined.PersonAdd)
+            else {
+                Text("${p.size} chosen", fontWeight = FontWeight.SemiBold)
+                SmallButton("All", { picked = visible.filter { it.status != "inspect" }.map { it.id }.toSet() })
+                SmallButton("Stop", { picked = null })
+                if (p.isNotEmpty()) SmallButton("Give to…", {
+                    val chosenRooms = list.filter { it.id in p }
+                    val floors = chosenRooms.map { it.floor }.toSet()
+                    giving = Giving("${p.size} room${if (p.size == 1) "" else "s"}", chosenRooms.joinToString(", ") { it.number }, floors.singleOrNull().orEmpty(), roomIds = p.toList())
+                }, Icons.Outlined.PersonAdd, primary = true)
+            }
+        }
         if (visible.isEmpty()) return@Column EmptyState(Icons.Outlined.CleaningServices, if (filter == "todo") "Every room is ready." else "Nothing here.")
         LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(visible, key = { it.id }) { r ->
                 val (_, tone) = HK_STATUS[r.status] ?: ("" to Tone.Grey)
+                val chosen = picked?.contains(r.id) == true
                 Surface(
-                    onClick = { selected = r },
+                    onClick = { picked?.let { p -> if (r.status != "inspect") picked = if (chosen) p - r.id else p + r.id } ?: run { selected = r } },
                     shape = RoundedCornerShape(14.dp),
                     color = if (r.status == "ready") HC.Surface else tone.bg,
-                    border = BorderStroke(1.5.dp, if (r.status == "ready") HC.Border else tone.fg.copy(alpha = 0.35f)),
+                    border = if (chosen) BorderStroke(3.dp, HC.Green) else BorderStroke(1.5.dp, if (r.status == "ready") HC.Border else tone.fg.copy(alpha = 0.35f)),
                 ) {
                     Column(Modifier.padding(10.dp).heightIn(min = 70.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,8 +254,11 @@ fun HousekeepingScreen(session: Session.Staff) {
     }
 
     selected?.let { room ->
-        ModalBottomSheet(onDismissRequest = { selected = null }, containerColor = HC.Surface) {
-            RoomSheet(room, staff, onStatus = { setStatus(room, it) }, onPatch = { body ->
+        ModalBottomSheet(onDismissRequest = { selected = null }, containerColor = HC.Surface, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            RoomSheet(room, onStatus = { status, note -> setStatus(room, status, note) }, onGive = {
+                selected = null
+                giving = Giving("Room ${room.number}", room.note, room.floor.orEmpty(), room.declinedBy, room.assignedTo, roomIds = listOf(room.id))
+            }, onPatch = { body ->
                 scope.launch {
                     runCatching { Api.patch<HkRoom>("/api/staff/housekeeping/rooms/${room.id}", body) }
                         .onSuccess { r -> rooms = rooms?.map { if (it.id == r.id) r else it }; selected = r }
@@ -257,9 +285,9 @@ fun HousekeepingScreen(session: Session.Staff) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RoomSheet(room: HkRoom, staff: List<Housekeeper>, onStatus: (String) -> Unit, onPatch: (kotlinx.serialization.json.JsonObject) -> Unit) {
+private fun RoomSheet(room: HkRoom, onStatus: (String, String) -> Unit, onGive: () -> Unit, onPatch: (kotlinx.serialization.json.JsonObject) -> Unit) {
     var note by remember(room.id) { mutableStateOf(room.note) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var backNote by remember(room.id) { mutableStateOf("") }
     val (label, tone) = HK_STATUS[room.status] ?: ("" to Tone.Grey)
     Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Room ${room.number}", style = MaterialTheme.typography.titleLarge)
@@ -270,23 +298,23 @@ private fun RoomSheet(room: HkRoom, staff: List<Housekeeper>, onStatus: (String)
             Text("updated ${timeAgo(room.updatedAt)}", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (room.status != "dirty") SecondaryButton("Needs cleaning", { onStatus("dirty") }, icon = Icons.Outlined.CleaningServices)
-            if (room.status == "dirty") SecondaryButton("Cleaning started", { onStatus("cleaning") }, icon = Icons.Outlined.PlayArrow)
-            if (room.status != "ready") SecondaryButton(if (room.status == "inspect") "Approve: ready" else "Mark ready", { onStatus("ready") }, icon = Icons.Outlined.Verified)
+            if (room.status != "dirty" && room.status != "inspect") SecondaryButton("Needs cleaning", { onStatus("dirty", "") }, icon = Icons.Outlined.CleaningServices)
+            if (room.status == "dirty") SecondaryButton("Cleaning started", { onStatus("cleaning", "") }, icon = Icons.Outlined.PlayArrow)
+            if (room.status != "ready") SecondaryButton(if (room.status == "inspect") "Approve: ready" else "Mark ready", { onStatus("ready", "") }, icon = Icons.Outlined.Verified)
         }
         Column {
             Text("Housekeeper", style = MaterialTheme.typography.labelMedium, color = HC.Muted)
-            OutlinedButton(onClick = { menuOpen = true }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, HC.Border)) {
-                Text(room.assignedName ?: "Nobody yet", color = HC.Text, modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(room.assignedName ?: "Nobody yet", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (room.status != "inspect") SmallButton(if (room.assignedTo == null) "Give to…" else "Give to someone else", onGive, Icons.Outlined.PersonAdd)
             }
-            DropdownMenu(menuOpen, { menuOpen = false }) {
-                DropdownMenuItem(text = { Text("Nobody yet") }, onClick = { menuOpen = false; onPatch(jsonOf("assignedTo" to null)) })
-                staff.forEach { h ->
-                    DropdownMenuItem(
-                        text = { Text("${h.name}${if (h.floors.isNotBlank()) " (floor ${h.floors})" else ""} · ${h.openRooms} open") },
-                        onClick = { menuOpen = false; onPatch(jsonOf("assignedTo" to h.id)) },
-                    )
-                }
+            if (room.declineNote.isNotBlank()) Text(room.declineNote, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().background(HC.AmberSoft, RoundedCornerShape(10.dp)).padding(10.dp))
+        }
+        if (room.status == "inspect") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Field(backNote, { backNote = it.take(200) }, "Not clean enough? What is missing", placeholder = "e.g. Mirror", modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                SecondaryButton("Send back", { onStatus("dirty", backNote.trim()) })
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

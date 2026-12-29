@@ -46,9 +46,16 @@ val DEPARTMENTS = linkedMapOf(
 val ROLES = linkedMapOf(
     "admin" to "Admin",
     "reception" to "Front desk",
+    "hk_manager" to "Housekeeping manager",
     "housekeeping" to "Housekeeping",
     "kitchen" to "Kitchen",
     "maintenance" to "Maintenance",
+)
+
+val DUTY = mapOf(
+    "on" to ("On duty" to Tone.Green),
+    "break" to ("On a break" to Tone.Amber),
+    "off" to ("Off duty" to Tone.Grey),
 )
 
 val ORDER_STEPS = listOf("placed", "preparing", "on_the_way", "delivered")

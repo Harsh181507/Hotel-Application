@@ -3,6 +3,8 @@ package com.hotelconcierge.app.ui.staff
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +23,9 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AccessAlarm
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.PanTool
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hotelconcierge.app.data.Api
+import com.hotelconcierge.app.data.HkSetup
 import com.hotelconcierge.app.data.ServiceRequest
 import com.hotelconcierge.app.data.Session
 import com.hotelconcierge.app.data.jsonOf
@@ -60,6 +65,7 @@ import kotlinx.coroutines.launch
 private val FILTERS = listOf("open" to "New", "in_progress" to "Accepted", "late" to "Late", "done" to "Done", "" to "All")
 
 /** Guest requests routed to departments. Department staff only get their own (the server makes sure). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TasksScreen(session: Session.Staff, showLate: Int = 0) {
     val scope = rememberCoroutineScope()
@@ -67,6 +73,10 @@ fun TasksScreen(session: Session.Staff, showLate: Int = 0) {
     var filter by remember { mutableStateOf("open") }
     var dept by remember { mutableStateOf("") }
     var list by remember { mutableStateOf<List<ServiceRequest>?>(null) }
+    val housekeeper = session.role == "housekeeping"
+    val (hk, setHk) = if (housekeeper || session.isHkManager) rememberHkSetup() else (HkSetup() to { _: HkSetup -> })
+    var giving by remember { mutableStateOf<Giving?>(null) }
+    var declining by remember { mutableStateOf<ServiceRequest?>(null) }
 
     suspend fun load() {
         val q = buildList {
@@ -77,7 +87,7 @@ fun TasksScreen(session: Session.Staff, showLate: Int = 0) {
     }
     LaunchedEffect(showLate) { if (showLate > 0) filter = "late" } // opened from the red bar
     LaunchedEffect(filter, dept) { list = null; load() }
-    OnLive("request:new", "request:updated", "request:escalated") { load() }
+    OnLive("request:new", "request:updated", "request:escalated", "hk:changed") { load() }
 
     fun setStatus(r: ServiceRequest, status: String, verb: String) = scope.launch {
         runCatching { Api.send("PATCH", "/api/staff/requests/${r.id}", jsonOf("status" to status)) }
@@ -85,8 +95,15 @@ fun TasksScreen(session: Session.Staff, showLate: Int = 0) {
             .onFailure { toast(it.message ?: "Failed") }
     }
 
+    giving?.let { AssignSheet(it, onClose = { giving = null }, onDone = { scope.launch { load() } }) }
+    declining?.let { r ->
+        DeclineSheet("Room ${r.roomNumber}: can't do it", "/api/staff/requests/${r.id}/decline", onClose = { declining = null }, onDone = { scope.launch { load() } })
+    }
+
     Column(Modifier.fillMaxSize()) {
-        StaffHeader(if (session.isDesk) "Tasks" else "${DEPARTMENTS[session.role]} tasks")
+        if (housekeeper) DutyBar(hk, setHk)
+        StaffHeader(if (session.isDesk) "Tasks" else if (session.isHkManager) "Guest requests" else "${DEPARTMENTS[session.role]} tasks")
+        if (session.isHkManager) ModeSwitch(hk, setHk)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(FILTERS) { (key, label) -> HcChip(label, filter == key, { filter = key }) }
         }
@@ -100,7 +117,10 @@ fun TasksScreen(session: Session.Staff, showLate: Int = 0) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(rows, key = { it.id }) { r ->
                 val kind = requestKind(r.type)
-                val late = r.escalatedAt != null && (r.status == "open" || r.status == "in_progress")
+                val active = r.status == "open" || r.status == "in_progress"
+                val mine = r.assignedTo == session.id
+                val givable = active && r.department == "housekeeping" && session.canAssign
+                val late = (r.escalatedAt != null || (session.isHkManager && r.hkLateAt != null)) && active
                 HcCard(border = if (late) HC.Red else HC.Border) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,15 +140,21 @@ fun TasksScreen(session: Session.Staff, showLate: Int = 0) {
                         r.assignedName?.let { name ->
                             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.Person, null, Modifier.size(15.dp), tint = HC.GreenDark)
-                                Text(" ${if (r.assignedTo == session.id) "You" else name}", color = HC.GreenDark, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                                Text(" " + if (mine) "You" else if (r.status == "open") "$name, has not accepted yet" else name, color = HC.GreenDark, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        val note = if (active && mine) r.assignNote else if (r.status == "open") r.declineNote else ""
+                        if (note.isNotBlank()) Text(note, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().background(HC.AmberSoft, RoundedCornerShape(12.dp)).padding(10.dp))
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (r.status == "open") SmallButton("Accept", { setStatus(r, "in_progress", "accepted") }, Icons.Outlined.PanTool, primary = true)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (givable) SmallButton(if (r.assignedTo == null) "Give to…" else "Give to someone else", {
+                                giving = Giving("Room ${r.roomNumber}: ${kind.label}", r.details, r.floor.orEmpty(), r.declinedBy, r.assignedTo, requestIds = listOf(r.id))
+                            }, Icons.Outlined.PersonAdd, primary = r.assignedTo == null)
+                            if (r.status == "open" && !session.isHkManager) SmallButton("Accept", { setStatus(r, "in_progress", "accepted") }, Icons.Outlined.PanTool, primary = !givable)
                             if (r.status == "open" || r.status == "in_progress") SmallButton("Done", { setStatus(r, "done", "done") }, Icons.Outlined.CheckCircle, primary = r.status == "in_progress")
-                            if (session.isDesk && (r.status == "open" || r.status == "in_progress")) SmallButton("Cancel", { setStatus(r, "cancelled", "cancelled") }, Icons.Outlined.Cancel)
-                            if (session.isDesk && (r.status == "done" || r.status == "cancelled")) SmallButton("Reopen", { setStatus(r, "open", "reopened") }, Icons.AutoMirrored.Outlined.Undo)
+                            if (housekeeper && mine && active) SmallButton("Can't do it", { declining = r }, Icons.Outlined.Block)
+                            if ((session.isDesk || session.isHkManager) && active) SmallButton("Cancel", { setStatus(r, "cancelled", "cancelled") }, Icons.Outlined.Cancel)
+                            if ((session.isDesk || session.isHkManager) && (r.status == "done" || r.status == "cancelled")) SmallButton("Reopen", { setStatus(r, "open", "reopened") }, Icons.AutoMirrored.Outlined.Undo)
                         }
                     }
                 }

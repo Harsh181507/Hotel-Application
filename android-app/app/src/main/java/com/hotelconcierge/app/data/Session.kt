@@ -30,6 +30,8 @@ sealed interface Session {
     ) : Session {
         val isDesk get() = role == "admin" || role == "reception"
         val isAdmin get() = role == "admin"
+        val isHkManager get() = role == "hk_manager"
+        val canAssign get() = isDesk || isHkManager // gives housekeeping jobs to people and checks rooms
     }
 }
 
