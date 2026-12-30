@@ -221,7 +221,15 @@ data class StaffUser(
     val role: String,
     val floors: String = "",
     val active: Boolean = true,
+    val duty: String = "on",
 )
+
+/** duty: on | break (housekeepers) | off. alone = nobody else of the department is on duty. */
+@Serializable
+data class MyDuty(val duty: String = "on", val alone: Boolean = false)
+
+@Serializable
+data class DutyChange(val staffId: Int = 0, val duty: String = "on")
 
 @Serializable
 data class HotelSettings(

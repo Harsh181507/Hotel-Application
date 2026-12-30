@@ -543,6 +543,14 @@ CREATE INDEX IF NOT EXISTS hk_cleanings_day ON hk_cleanings (hotel_id, finished_
 -- edits counts the changes, so nobody accepts or overwrites a version they have not seen.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS edits INT NOT NULL DEFAULT 0;
 
+-- ---------- Old records (see jobs/cleanup.js) ----------
+-- How long finished stays are kept once they are in the hotel's own Google Sheet: '' = always, 7d, or 1, 3 or 6 months.
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS keep_records TEXT NOT NULL DEFAULT '1';
+CREATE INDEX IF NOT EXISTS requests_stay ON requests (stay_id);
+-- This history line is in the "Work history" tab of the hotel's sheet.
+ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS in_sheet BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS activity_log_waiting ON activity_log (hotel_id, id) WHERE NOT in_sheet;
+
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the
 -- project's public ("anon") key. Row-level security with no policies blocks

@@ -325,7 +325,7 @@ function DeskShell({ session, logout }) {
           {can('menu') && <Route path="menu" element={<MenuEditor call={call} role={role} />} />}
           {can('answers') && <Route path="answers" element={<FaqEditor call={call} />} />}
           {can('feedback') && <Route path="feedback" element={<FeedbackPage call={call} socket={socket} />} />}
-          {can('history') && <Route path="history" element={<History call={call} socket={socket} />} />}
+          {can('history') && <Route path="history" element={<History call={call} socket={socket} token={session.token} />} />}
           {can('team') && <Route path="team" element={<Team call={call} staffId={staff.id} />} />}
           {can('settings') && <Route path="settings" element={<Settings call={call} />} />}
           <Route path="*" element={<Navigate to={`/desk/${home}`} replace />} />

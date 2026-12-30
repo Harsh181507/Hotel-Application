@@ -116,27 +116,6 @@ private fun DutyChips(duty: String, onChoose: (String) -> Unit) {
     }
 }
 
-/** The housekeeper's own switch, on top of their screens. */
-@Composable
-fun DutyBar(setup: HkSetup, onChange: (HkSetup) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val toast = rememberToast()
-    val color = when (setup.duty) { "on" -> HC.GreenSoft; "break" -> HC.AmberSoft; else -> HC.Surface2 }
-    Column(Modifier.fillMaxWidth().background(color).padding(horizontal = 16.dp, vertical = 4.dp)) {
-        DutyChips(setup.duty) { duty ->
-            scope.launch {
-                runCatching { Api.send("PUT", "$HK/duty", jsonOf("duty" to duty)) }
-                    .onSuccess { onChange(setup.copy(duty = duty)) }
-                    .onFailure { toast(it.message ?: "Failed") }
-            }
-        }
-        Text(
-            when (setup.duty) { "on" -> "You get new jobs."; "break" -> "No new jobs until you are back."; else -> "You get no jobs. Tap “On duty” when you start." },
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-}
-
 @Composable
 private fun PersonStatus(p: Housekeeper) {
     if (p.duty != "on") DUTY[p.duty]?.let { (label, tone) -> StatusPill(label, tone) }
@@ -296,7 +275,8 @@ fun HousekeepersScreen(onBack: (() -> Unit)? = null) {
                         Text("Daily report", style = MaterialTheme.typography.titleLarge)
                         Text("${shown.format(dayText)} · ${report.sumOf { it.rooms + it.requests }} done", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    IconButton(onClick = { day = shown.minusDays(1) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Day before") }
+                    // Older cleaning records are deleted.
+                    IconButton(onClick = { day = shown.minusDays(1) }, enabled = shown.isAfter(LocalDate.now().minusDays(7))) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Day before") }
                     IconButton(onClick = { day = shown.plusDays(1).takeIf { it.isBefore(LocalDate.now()) } }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next day") }
                 }
             }

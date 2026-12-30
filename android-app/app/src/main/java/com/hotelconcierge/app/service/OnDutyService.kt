@@ -11,6 +11,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.hotelconcierge.app.R
 import com.hotelconcierge.app.data.AutopilotHandled
+import com.hotelconcierge.app.data.DutyChange
 import com.hotelconcierge.app.data.HkAlert
 import com.hotelconcierge.app.data.Live
 import com.hotelconcierge.app.data.LiveEvent
@@ -20,6 +21,7 @@ import com.hotelconcierge.app.data.ServiceRequest
 import com.hotelconcierge.app.data.Session
 import com.hotelconcierge.app.data.SessionStore
 import com.hotelconcierge.app.data.decode
+import com.hotelconcierge.app.data.loadDuty
 import com.hotelconcierge.app.ui.DEPARTMENTS
 import com.hotelconcierge.app.ui.ROLES
 import com.hotelconcierge.app.ui.requestKind
@@ -42,21 +44,26 @@ class OnDutyService : Service() {
     private var listening: Job? = null
     private val pendingChatAlerts = mutableMapOf<Int, Job>()
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val session = SessionStore.session.value as? Session.Staff
-        val notification = NotificationCompat.Builder(this, Alerts.DUTY_CHANNEL)
+    /** The small permanent notification: whether this phone rings for new work. */
+    private fun statusNotification(session: Session.Staff?): android.app.Notification {
+        val off = SessionStore.duty.value == "off"
+        return NotificationCompat.Builder(this, Alerts.DUTY_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_bell)
-            .setContentTitle(session?.let { "Alerts on · ${it.name}" } ?: "Hotel Concierge")
-            .setContentText(session?.let { "${ROLES[it.role] ?: it.role}: you'll be alerted about new work" } ?: "Logged out")
+            .setContentTitle(session?.let { "${if (off) "Off duty" else "On duty"} · ${it.name}" } ?: "Hotel Concierge")
+            .setContentText(session?.let { if (off) "No alerts. Open the app to go on duty." else "${ROLES[it.role] ?: it.role}: you'll be alerted about new work" } ?: "Logged out")
             .setOngoing(true)
             .setContentIntent(Alerts.openAppIntent(this))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val session = SessionStore.session.value as? Session.Staff
         // Android requires this right after startForegroundService(), even if we stop at once
         // (e.g. the saved login expired a moment ago); skipping it crashes the app.
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, statusNotification(session), type)
         if (session == null) {
             stopOnDuty()
             return START_NOT_STICKY
@@ -64,6 +71,14 @@ class OnDutyService : Service() {
 
         if (listening == null) {
             listening = scope.launch { Live.events.collect { handle(it) } }
+            scope.launch {
+                SessionStore.duty.collect {
+                    val staff = SessionStore.session.value as? Session.Staff ?: return@collect
+                    if (Alerts.canNotify(this@OnDutyService)) {
+                        getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, statusNotification(staff))
+                    }
+                }
+            }
             // However the login ends (log out, expired, code changed), stop being "on duty".
             scope.launch { SessionStore.session.collect { if (it !is Session.Staff) stopOnDuty() } }
         }
@@ -76,11 +91,16 @@ class OnDutyService : Service() {
         stopSelf()
     }
 
-    private fun alert(title: String, body: String) = Alerts.staffAlert(this, title, body)
+    // Off duty: the phone stays silent. The connection stays, so going on duty works at once,
+    // also when a manager switches it from another phone.
+    private val silent get() = SessionStore.duty.value == "off"
+
+    private fun alert(title: String, body: String) { if (!silent) Alerts.staffAlert(this, title, body) }
 
     /** Late work is pinged again and again: each time it replaces its own notification, in red. */
-    private fun late(level: Int, title: String, body: String, key: String) =
-        Alerts.staffAlert(this, "${if (level >= 2) "Urgent" else "Late"}: $title", body, key)
+    private fun late(level: Int, title: String, body: String, key: String) {
+        if (!silent) Alerts.staffAlert(this, "${if (level >= 2) "Urgent" else "Late"}: $title", body, key)
+    }
 
     /** Accepted, done or cancelled: take the red notification away. */
     private fun settled(key: String) = Alerts.clear(this, key)
@@ -148,6 +168,9 @@ class OnDutyService : Service() {
                 val f = event.decode<com.hotelconcierge.app.data.FacilityBooking>() ?: return
                 if (session.isDesk) alert("${f.name} booked · Room ${f.roomNumber}", "${com.hotelconcierge.app.ui.peopleLabel(f.people)}, ${com.hotelconcierge.app.ui.rangeLabel(f.startLocal, f.endLocal)}")
             }
+            // The connection is (back) on: duty may have been changed on another phone meanwhile.
+            "connect" -> scope.launch { loadDuty() }
+            "hk:changed" -> event.decode<DutyChange>()?.let { if (it.staffId == session.id) SessionStore.setDuty(it.duty) }
             // The server decides who hears this: a housekeeper or the housekeeping manager.
             "hk:alert" -> event.decode<HkAlert>()?.let { alert(it.title, it.body) }
             "auth_failed" -> {

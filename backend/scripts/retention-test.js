@@ -102,8 +102,6 @@ try {
   // Earlier test data in this database is backed up first; wait for that to finish.
   assert.ok(await waitFor(async () => (await pool.query('SELECT 1 FROM stays WHERE backed_up_at IS NULL LIMIT 1')).rowCount === 0, 60000),
     `old guests were not backed up:\n${serverLog}`);
-  assert.deepEqual(google.rows[0], ['Checked in', 'Hotel', 'Room', 'Guest name', 'Phone', 'Guest ID', 'Stay no.', 'Saved at']);
-  ok('the sheet gets a header row first');
 
   const owner = (await must(call('POST', '/api/owner/login', { body: { password: process.env.OWNER_PASSWORD } }))).token;
   const stamp = Date.now();
@@ -126,6 +124,8 @@ try {
   }));
   assert.equal(a.stay.guestPhone, '+91 98765 00001');
   assert.ok(await waitFor(() => rowsOf().length === 1), 'check-in reached the sheet');
+  assert.deepEqual(google.rows[0], ['Checked in', 'Hotel', 'Room', 'Guest name', 'Phone', 'Guest ID', 'Stay no.', 'Saved at']);
+  ok('the sheet gets a header row first');
   const [row] = rowsOf();
   assert.equal(row[2], '301');
   assert.equal(row[3], 'Asha Fictional');

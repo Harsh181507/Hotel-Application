@@ -3,6 +3,8 @@ import { useSocketEvents } from '../lib/useSocket.js';
 import { toast } from '../lib/toast.js';
 import { DutyButtons, ModeSwitch, PersonStatus } from './HkParts.jsx';
 
+// The report goes back 7 days; older cleaning records are deleted.
+const weekAgo = () => new Date(Date.now() - 7 * 864e5).toLocaleDateString('sv-SE');
 const minutes = (n) => (n === null ? '–' : n < 1 ? 'under 1 min' : `${n} min`);
 
 /** Who is on duty and what they have now, and the report of one day. Front desk and housekeeping manager. */
@@ -52,7 +54,7 @@ export default function Housekeepers({ call, socket, hk, onHk }) {
           <h2>Daily report</h2>
           <p className="muted small">{total} job{total === 1 ? '' : 's'} done</p>
         </div>
-        <input className="input" type="date" aria-label="Day" value={day || report[0]?.day || ''} onChange={(e) => setDay(e.target.value)} />
+        <input className="input" type="date" aria-label="Day" min={weekAgo()} max={new Date().toLocaleDateString('sv-SE')} value={day || report[0]?.day || ''} onChange={(e) => setDay(e.target.value)} />
       </div>
       <div className="table-wrap">
         <table className="hk-report">
@@ -64,7 +66,7 @@ export default function Housekeepers({ call, socket, hk, onHk }) {
           </tbody>
         </table>
       </div>
-      <p className="muted small">Time per room: from “Start cleaning” to “Done cleaning”. Time per request: from “Accept” to “Done”.</p>
+      <p className="muted small">Time per room: from “Start cleaning” to “Done cleaning”. Time per request: from “Accept” to “Done”. The report goes back 7 days.</p>
     </div>
   );
 }

@@ -34,9 +34,33 @@ const fake = http.createServer(async (req, res) => {
   const exported = /^\/spreadsheets\/d\/([\w-]+)\/export/.exec(req.url);
   if (exported) return google.public.has(exported[1]) ? send(200, {}) : send(401, {});
   if (google.failing) return send(503, { error: { message: 'The service is currently unavailable.' } });
-  const [, id] = /^\/v4\/spreadsheets\/([\w-]+)\/values\/A1/.exec(req.url) ?? [];
+  const url = decodeURIComponent(req.url);
+  const TAB = "'Work history'!"; // the second tab is kept as "<id>|work"
+  const own = /^\/v4\/spreadsheets\/([\w-]+)(\?|:batchUpdate)/.exec(url);
+  if (own && google.noAccess.has(own[1])) return send(403, { error: { message: 'The caller does not have permission' } });
+  if (own?.[2] === '?') return send(200, { sheets: [{ properties: { title: 'Sheet1' } }, ...(sheets.has(`${own[1]}|work`) ? [{ properties: { title: 'Work history' } }] : [])] });
+  if (own) { assert.equal(JSON.parse(body).requests[0].addSheet.properties.title, 'Work history'); sheets.set(`${own[1]}|work`, []); return send(200, {}); }
+  const [, book, what] = /^\/v4\/spreadsheets\/([\w-]+)\/values:(batchGet|batchUpdate)/.exec(req.url) ?? [];
+  if (book) {
+    const grid0 = sheets.get(book) ?? [];
+    const gridOf = (range) => (range.startsWith(TAB) ? sheets.get(`${book}|work`) ?? [] : grid0);
+    const cells = (range) => { // "A1:O1", "A2:O"
+      const plain = range.replace(TAB, '');
+      const [, c1, r1, c2, r2] = /^([A-Z])(\d+):([A-Z])(\d*)$/.exec(plain) ?? /^([A-Z])(\d+)()()$/.exec(plain);
+      return { c1: c1.charCodeAt(0) - 65, r1: Number(r1) - 1, c2: (c2 || c1).charCodeAt(0) - 64, r2: r2 ? Number(r2) : gridOf(range).length };
+    };
+    if (what === 'batchGet') {
+      return send(200, { valueRanges: new URL(req.url, 'http://x').searchParams.getAll('ranges').map((r) => { const c = cells(r); return { values: gridOf(r).slice(c.r1, c.r2).map((row) => row.slice(c.c1, c.c2)) }; }) });
+    }
+    const change = JSON.parse(body);
+    if (change.valueInputOption !== 'RAW') google.rawOnly = false;
+    for (const { range, values } of change.data) { const c = cells(range); values.forEach((v, i) => v.forEach((x, k) => { gridOf(range)[c.r1 + i][c.c1 + k] = x; })); }
+    return send(200, {});
+  }
+  let [, id, inTab] = /^\/v4\/spreadsheets\/([\w-]+)\/values\/('Work history'!)?A1/.exec(url) ?? [];
   if (!id) return send(404, { error: { message: 'not found' } });
   if (google.noAccess.has(id)) return send(403, { error: { message: 'The caller does not have permission' } });
+  if (inTab) { id += '|work'; if (!sheets.has(id)) return send(400, { error: { message: 'Unable to parse range' } }); }
   if (!sheets.has(id)) sheets.set(id, []);
   const rows = sheets.get(id);
   if (req.method === 'GET') return send(200, rows.length ? { values: [rows[0]] } : {});
@@ -49,7 +73,7 @@ const GOOGLE = `http://localhost:${fake.address().port}`;
 
 const server = spawn(process.execPath, ['src/server.js'], {
   env: {
-    ...process.env, PORT: String(PORT), REDIS_URL: '', RETENTION_CHECK_MS: '300', HISTORY_RETRY_MS: '300', GOOGLE_SHEET_ID: '',
+    ...process.env, PORT: String(PORT), REDIS_URL: '', RETENTION_CHECK_MS: '300', HISTORY_RETRY_MS: '300', CLEANUP_MS: '300', GOOGLE_SHEET_ID: '',
     GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify(account), GOOGLE_TOKEN_URL: `${GOOGLE}/token`, GOOGLE_SHEETS_URL: GOOGLE, GOOGLE_DOCS_URL: GOOGLE,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -226,6 +250,147 @@ try {
   assert.ok(after.length <= before.length);
   ok('older stays get their history from what was stored, once');
 
+  // ---- old records ----
+  const D = `D${stamp}`.padEnd(40, 'x');
+  const keep = (k, token = admin) => must('PUT', '/api/staff/history/keep', token, { keep: k });
+  const left = async (id) => (await pool.query('SELECT 1 FROM stays WHERE id = $1', [id])).rowCount === 1;
+  const n = async (table, id) => (await pool.query(`SELECT count(*)::int AS n FROM ${table} WHERE stay_id = $1`, [id])).rows[0].n;
+  assert.equal((await must('GET', '/api/staff/history/keep', admin)).keep, '1', 'one month at first');
+  await refused(403, 'GET', '/api/staff/history/keep', ravi);
+  await refused(403, 'GET', '/api/staff/history/sales', ravi);
+  await refused(400, 'PUT', '/api/staff/history/keep', admin, { keep: '2' });
+  await keep('');
+  const back = (id, days) => pool.query(`UPDATE stays SET checked_in_at = now() - make_interval(days => $2 + 1), checked_out_at = now() - make_interval(days => $2) WHERE id = $1`, [id, days]);
+  // A finished stay: 440 for food, paid 200 cash and the rest by UPI.
+  const finished = async (number, name, days, { pay = true } = {}) => {
+    const s = await checkIn(number, name, '+91 98765 00009');
+    const o = await must('POST', '/api/guest/orders', s.token, { items: [{ id: dish.id, quantity: 2 }], note: 'less spicy' });
+    await must('PATCH', `/api/staff/dining/orders/${o.id}`, ravi, { status: 'preparing' });
+    await must('PATCH', `/api/staff/dining/orders/${o.id}`, ravi, { status: 'delivered' });
+    await must('POST', '/api/guest/requests', s.token, { type: 'amenities', details: 'Towels' });
+    if (pay) for (const [method, amount] of [['cash', 200], ['upi', 240]]) await pool.query(`INSERT INTO payments (hotel_id, stay_id, amount_paise, method, status, utr) SELECT hotel_id, id, $2, $3, 'confirmed', $4 FROM stays WHERE id = $1`, [s.id, amount * 100, method, method === 'upi' ? `UTR${s.id}` : null]);
+    await must('POST', `/api/staff/stays/${s.id}/checkout`, ravi);
+    await back(s.id, days);
+    return s.id;
+  };
+  const [old, fresh, unpaid, removed, changed] = [
+    await finished('201', 'Old Fictional', 40), await finished('202', 'Fresh Fictional', 20), await finished('203', 'Unpaid Fictional', 40, { pay: false }),
+    await finished('204', 'Removed Fictional', 40), await finished('205', 'Changed Fictional', 40),
+  ];
+  const here = await checkIn('206', 'Here Fictional');
+  await must('POST', '/api/guest/requests', here.token, { type: 'amenities', details: 'Towels' });
+  const recent = await finished('207', 'Recent Fictional', 2);
+
+  // Always on, without a sheet: notes and routine lines after 24 hours, requests after 7 days.
+  assert.ok(await waitFor(async () => await n('requests', old) === 0 && !(await pool.query(`SELECT 1 FROM orders WHERE stay_id = $1 AND note <> ''`, [recent])).rowCount));
+  const actions = async (id) => (await must('GET', `/api/staff/history/stay-${id}`, admin)).map((l) => l.action).join();
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.match(await actions(recent), /Order #\d+ placed/, 'no sheet: history stays');
+  assert.match(await actions(old), /Extra amenities request/);
+  assert.deepEqual([await n('requests', recent), await n('requests', here.id), await n('orders', old)], [1, 1, 1]);
+  assert.ok(await left(old), 'no sheet: nothing is deleted');
+  const pic = async (days) => (await pool.query(`INSERT INTO images (hotel_id, mime, data, created_at) SELECT hotel_id, 'image/png', 'x', now() - make_interval(days => $2) FROM stays WHERE id = $1 RETURNING id`, [old, days])).rows[0].id;
+  const pics = [await pic(2), await pic(2), await pic(2), await pic(0)];
+  await pool.query('UPDATE menu_items SET image_id = $2 WHERE id = $1', [dish.id, pics[1]]);
+  await pool.query('UPDATE hotels SET payment_qr_image_id = $2 WHERE id = (SELECT hotel_id FROM stays WHERE id = $1)', [old, pics[2]]);
+  const picsLeft = async () => (await pool.query('SELECT id FROM images WHERE id = ANY($1::int[]) ORDER BY id', [pics])).rows.map((r) => r.id);
+  await pool.query(`UPDATE images SET created_at = now() - interval '3 days' WHERE id = $1`, [pics[0]]);
+  assert.ok(await waitFor(async () => (await picsLeft()).length === 3));
+  assert.deepEqual(await picsLeft(), pics.slice(1), 'the dish photo, the payment QR and a new picture stay');
+  ok('always on: notes go after 24 hours, requests after 7 days, unused photos too; without a sheet no history is deleted');
+
+  // The rating is not written to the sheet; its history line must not hold anything up.
+  await must('POST', `/api/feedback/${(await pool.query('SELECT token FROM feedback WHERE stay_id = $1', [old])).rows[0].token}`, null, { rating: 5, comment: 'Lovely' });
+  const before2 = Object.fromEntries(await Promise.all([old, recent].map(async (id) => [id, await must('GET', `/api/staff/history/stay-${id}`, admin)])));
+  assert.match(JSON.stringify(before2[old]), /Feedback: 5 of 5/);
+  sheets.set(D, [head.slice(0, 15)]); // a sheet from before there was a column for the references
+  google.failing = true;
+  await pool.query('UPDATE hotels SET history_sheet_id = $2 WHERE id = (SELECT hotel_id FROM stays WHERE id = $1)', [old, D]);
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.match(await actions(recent), /Order #/, 'Google down: history is not deleted');
+  google.failing = false;
+  const dRow = (id) => sheets.get(D).find((r) => r[5] === id);
+  const work = () => sheets.get(`${D}|work`) ?? [];
+  assert.ok(await waitFor(() => dRow(recent) && dRow(old) && work().some((r) => r[3] === recent && r[5] === 'Checked out')), serverLog);
+  assert.deepEqual([sheets.get(D)[0].length, cell(sheets.get(D)[0], 'UPI reference')], [16, 'UPI reference']);
+  assert.equal(cell(dRow(old), 'Paid by'), 'Cash 200, UPI 240');
+  assert.equal(cell(dRow(old), 'UPI reference'), `UTR${old}`);
+  assert.doesNotMatch(JSON.stringify([sheets.get(D), work()]), /Lovely|Feedback/);
+  ok('the sheet gets how much was paid in each way and the UPI reference, and no ratings');
+
+  // Every line of the History page is in the second tab, once, with who did it.
+  assert.deepEqual(work()[0], ['Date and time', 'Room', 'Guest', 'Stay no.', 'Done by', 'What', 'Details', 'Part', 'Line no.']);
+  for (const id of [old, recent]) {
+    const inTab = work().filter((r) => r[3] === id);
+    assert.deepEqual(inTab.map((r) => [r[8], r[4], r[5], r[6]]), before2[id].filter((l) => !l.action.startsWith('Feedback')).sort((a, b) => a.id - b.id).map((l) => [l.id, l.who, l.action, l.detail]));
+  }
+  assert.ok(work().some((r) => r[1] === '207' && r[2] === 'Recent Fictional' && r[4] === 'Ravi Desk' && /accepted by the kitchen/.test(r[5])));
+  assert.ok(work().some((r) => r[7] === 'Settings' && r[4] === 'Meera Admin' && r[5] === 'Old records'));
+  assert.equal(new Set(work().map((r) => r[8])).size, work().length);
+  assert.ok(await waitFor(async () => !/Order #/.test(await actions(recent)) && !/request/.test(await actions(old))), 'saved, so routine lines go');
+  assert.match(await actions(recent), /Checked in.*Extra amenities request.*Checked out/);
+  assert.ok(!work().some((r) => r[2] === 'Other'));
+  const count = work().length;
+  await connect(''); await connect(link(D));
+  await waitFor(async () => !(await pool.query(`SELECT 1 FROM activity_log a JOIN hotels h ON h.id = a.hotel_id WHERE h.history_sheet_id = $1 AND NOT a.in_sheet AND a.action NOT LIKE 'Feedback%'`, [D])).rowCount);
+  assert.equal(new Set(work().map((r) => r[8])).size, work().length, 'the same sheet again: no line twice');
+  assert.ok(work().length >= count);
+  sheets.delete(`${D}|work`); // somebody deleted the tab
+  await must('POST', '/api/staff/dining/items', admin, { category: 'Drinks', name: 'Masala Chai', price_paise: 4000 });
+  assert.ok(await waitFor(() => work().length > 1), `the tab is made again: ${serverLog}`);
+  // The stays that came twice in the first tab are not part of what follows.
+  const seen = new Set();
+  sheets.set(D, sheets.get(D).filter((r) => !seen.has(r[5]) && seen.add(r[5])));
+  ok('Work history tab: every line once with who did it; history is deleted from the app only after that');
+
+  // One stay was removed from the sheet, one has another amount there.
+  sheets.set(D, sheets.get(D).filter((r) => r[5] !== removed));
+  dRow(changed)[10] += 1;
+  dRow(old)[13] = 'Cash, UPI'; // as the previous version wrote it
+  dRow(old)[15] = '';
+  const salesBefore = await must('GET', '/api/staff/history/sales', admin);
+  const kept = await keep('1');
+  assert.equal(kept.last.stays, 1, JSON.stringify(kept));
+  assert.equal(kept.last.kept, 2);
+  assert.deepEqual([await left(old), await left(fresh), await left(unpaid), await left(removed), await left(changed), await left(here.id), await left(recent)], [false, true, true, true, true, true, true]);
+  for (const table of ['orders', 'payments', 'charges', 'feedback', 'activity_log', 'requests', 'messages']) assert.equal(await n(table, old), 0, table);
+  assert.deepEqual([cell(dRow(old), 'Paid by'), cell(dRow(old), 'UPI reference')], ['Cash 200, UPI 240', `UTR${old}`]);
+  assert.ok((await must('GET', '/api/staff/dining/items', admin)).some((i) => i.id === dish.id), 'the menu stays');
+  assert.ok((await must('GET', '/api/staff/rooms', admin)).some((r) => r.number === '201'), 'the room stays');
+  await must('POST', '/api/auth/staff/login', null, { email: `ravi${stamp}`, password });
+  ok('after 1 month a stay is deleted only when the sheet has the same bill; unpaid, changed, missing, newer and current stays stay');
+
+  google.failing = true;
+  await back(fresh, 50);
+  assert.match((await keep('3')).last?.error ?? 'none', /none|503/);
+  assert.ok((await keep('1')).last.error);
+  assert.ok(await left(fresh), 'Google down: nothing is deleted');
+  google.failing = false;
+  const real = sheets.get(D)[0][10];
+  sheets.get(D)[0][10] = 'Total';
+  assert.match((await keep('1')).last.error, /headings/);
+  await refused(409, 'GET', '/api/staff/history/sales', admin);
+  assert.ok(await left(fresh));
+  sheets.get(D)[0][10] = real;
+  ok('Google down or changed headings: nothing is deleted, and Settings says why');
+
+  // ---- monthly sales, from the sheet only ----
+  const total2 = (x) => x.months.reduce((a, m) => a + m.sales, 0);
+  const salesAfter = await must('GET', '/api/staff/history/sales', admin);
+  assert.equal(total2(salesAfter), total2(salesBefore), 'deleting old stays changes nothing in the sales');
+  assert.equal(total2(salesAfter), sheets.get(D).slice(1).reduce((a, r) => a + Math.round(r[10] * 100), 0));
+  const [m0] = salesAfter.months;
+  assert.equal(m0.days.reduce((a, d) => a + d.amount, 0), m0.sales);
+  assert.ok(salesAfter.months.some((m) => m.methods.some((x) => x.method === 'Cash') && m.methods.some((x) => x.method === 'UPI')));
+  const file = async (p) => { const r = await fetch(`${API}/api/staff/history/sales/${p}.xlsx`, { headers: { authorization: `Bearer ${admin}` } }); return { status: r.status, data: Buffer.from(await r.arrayBuffer()) }; };
+  const year = Number(m0.month.slice(5)) >= 4 ? m0.month.slice(0, 4) : String(m0.month.slice(0, 4) - 1);
+  for (const p of [m0.month, year]) { const f = await file(p); assert.equal(f.status, 200); assert.equal(f.data.subarray(0, 2).toString(), 'PK'); if (process.env.XLSX_DIR) (await import('node:fs')).writeFileSync(`${process.env.XLSX_DIR}/sales-${p}.xlsx`, f.data); }
+  assert.deepEqual([(await file('2001-01')).status, (await file('2026-13')).status], [404, 400]);
+  assert.deepEqual(await must('GET', '/api/staff/history/sales', other), { connected: true, months: [] }, 'another hotel sees none of it');
+  ok('monthly sales and the Excel files come from the sheet, also for deleted stays');
+  await connect('');
+  await keep('1');
+
   // ---- paging ----
   await pool.query(`INSERT INTO activity_log (hotel_id, area, action, created_at) SELECT hotel_id, 'menu', 'Dish changed', now() - n * interval '1 day' FROM stays, generate_series(60, 1, -1) n WHERE id = $1`, [asha.id]);
   const page1 = await history();
@@ -235,7 +400,7 @@ try {
   assert.equal(page2.more, false);
   const keys = [...page1.groups, ...page2.groups].map((g) => g.key);
   assert.equal(new Set(keys).size, keys.length);
-  assert.ok(keys.length >= 60);
+  assert.ok(keys.length >= 60, 'without a sheet no history of other work is deleted');
   ok('older rows come 40 at a time, none twice');
 
   console.log('All history checks passed.');

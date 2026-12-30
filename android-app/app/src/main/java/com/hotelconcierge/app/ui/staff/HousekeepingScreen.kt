@@ -151,7 +151,6 @@ fun HousekeepingScreen(session: Session.Staff) {
         if (list == null) return Loading()
 
         if (!session.canAssign) {
-            DutyBar(hk, setHk)
             // ---------- Housekeeper: my rooms ----------
             val mine = list.filter { it.status != "ready" && (showAll || it.assignedTo == session.id || (it.assignedTo == null && !hk.manual)) }
                 .sortedWith(compareByDescending<HkRoom> { it.priority }.thenBy { it.number.length }.thenBy { it.number })

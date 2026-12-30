@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { toast } from '../lib/toast.js';
 import Field from '../components/Field.jsx';
+import KeepCard from './KeepCard.jsx';
 
 /** Settings: the hotel's own Google Sheet, where every finished stay is saved. */
 export default function SheetCard({ call }) {
@@ -23,9 +24,10 @@ export default function SheetCard({ call }) {
   };
 
   return (
+    <>
     <section className="settings-card">
       <h2>Google Sheet</h2>
-      <p className="muted">Every guest who checks out is saved in your own sheet: dates, room, name, phone, what was on the bill, GST, paid and still due. If the bill changes later, a second row shows the difference.</p>
+      <p className="muted">Every guest who checks out is saved in your own sheet: dates, room, name, phone, what was on the bill, GST, paid, still due and the UPI reference. A second tab, Work history, gets who did what and when. Do not delete this sheet: old stays are kept only here. If the bill changes later, a second row shows the difference.</p>
       {!s.ready ? <p className="alert alert-info">Not ready yet. Please contact Signmozo to switch it on.</p> : (
         <>
           <ol className="sheet-steps">
@@ -33,7 +35,7 @@ export default function SheetCard({ call }) {
             <li>Keep General access on &quot;Restricted&quot;, because guests&apos; phone numbers are in it.</li>
             <li>Paste the link of the sheet here.</li>
           </ol>
-          <Field label="Link of the sheet" hint={s.link ? 'Empty it and save to stop.' : undefined}>
+          <Field label="Link of the sheet" hint={s.link ? 'Empty it and save to stop. Keep the old sheet: a new one gets only the stays that are still in the app.' : undefined}>
             <input
               className="input" type="url" maxLength={300} placeholder="https://docs.google.com/spreadsheets/d/..." value={link}
               onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }}
@@ -49,5 +51,7 @@ export default function SheetCard({ call }) {
         </>
       )}
     </section>
+    <KeepCard key={s.link} call={call} />
+    </>
   );
 }

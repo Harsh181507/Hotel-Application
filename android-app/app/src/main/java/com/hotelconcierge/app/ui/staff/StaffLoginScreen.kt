@@ -60,7 +60,7 @@ fun StaffLoginScreen(onBack: () -> Unit) {
         error = null
         runCatching {
             Api.json.decodeFromString<StaffLoginResponse>(
-                Api.call("POST", "/api/auth/staff/login", jsonOf("email" to login.trim(), "password" to password), server = server, auth = false),
+                Api.call("POST", "/api/auth/staff/login", jsonOf("email" to login.trim(), "password" to password, "phone" to true), server = server, auth = false),
             )
         }.onSuccess { res ->
             SessionStore.save(Session.Staff(server, res.token, res.staff.id, res.staff.name, login.trim().lowercase(), res.staff.role))

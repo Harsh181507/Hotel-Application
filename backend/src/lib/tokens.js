@@ -1,11 +1,20 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { HttpError } from './errors.js';
 import { GUEST_BLOCKED, HOTEL_ACTIVE, STAFF_BLOCKED } from './subscription.js';
 
-export const signStaffToken = (staff) =>
-  jwt.sign({ typ: 'staff', sid: staff.id, hid: staff.hotel_id, role: staff.role }, config.jwtSecret, { expiresIn: '12h' });
+// Changes with the password, without revealing anything about it.
+const passwordMark = (staff) => crypto.createHmac('sha256', config.jwtSecret).update(staff.password_hash).digest('hex').slice(0, 16);
+
+// A browser (often a shared computer) logs in for one shift. A staff member's own phone stays
+// logged in, so they only tap On duty / Off duty; that login ends at once when their account
+// is switched off, or their password or job is changed.
+export const signStaffToken = (staff, { phone = false } = {}) => jwt.sign(
+  { typ: 'staff', sid: staff.id, hid: staff.hotel_id, role: staff.role, ...(phone && { pw: passwordMark(staff) }) },
+  config.jwtSecret, { expiresIn: phone ? '365d' : '12h' },
+);
 
 // The guest token carries the stay's token_version: changing the code or
 // checking out bumps the version, which logs the old guest out everywhere.
@@ -24,12 +33,14 @@ export async function authenticate(token) {
 
   if (payload.typ === 'staff') {
     const { rows: [staff] } = await query(
-      `SELECT s.id, s.hotel_id, s.name, s.role, ${HOTEL_ACTIVE} AS hotel_active
+      `SELECT s.id, s.hotel_id, s.name, s.role, s.password_hash, ${HOTEL_ACTIVE} AS hotel_active
          FROM staff s JOIN hotels h ON h.id = s.hotel_id
         WHERE s.id = $1 AND s.active`,
       [payload.sid],
     );
     if (!staff) throw new HttpError(401, 'Account disabled');
+    if (payload.pw && payload.pw !== passwordMark(staff)) throw new HttpError(401, 'Your password was changed. This session has ended, please log in again.');
+    if (payload.pw && payload.role !== staff.role) throw new HttpError(401, 'Your job was changed. This session has ended, please log in again.');
     // Checked on every request, so a paused hotel is locked out at once,
     // including people who are already logged in.
     if (!staff.hotel_active) throw new HttpError(401, STAFF_BLOCKED);

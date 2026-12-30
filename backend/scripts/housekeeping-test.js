@@ -260,7 +260,7 @@ try {
   const line = (p) => report.find((r) => r.id === p.id);
   assert.ok(line(asha).rooms === 2 && line(asha).requests === 3, JSON.stringify(report));
   assert.equal(line(ravi).rooms, 1); assert.equal(typeof line(asha).room_minutes, 'number');
-  assert.equal((await ok('GET', `${HK}/report?day=2020-01-01`, admin)).every((r) => r.rooms + r.requests === 0), true);
+  assert.equal((await ok('GET', `${HK}/report?day=${new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10)}`, admin)).every((r) => r.rooms + r.requests === 0), true);
   await refused(403, 'GET', `${HK}/report`, ravi.token);
   const lines = await ok('GET', `/api/staff/history/stay-${stays[0]}`, admin);
   assert.ok(lines.some((l) => l.action === 'Given to Asha Devi' && l.who === 'Meena Rao'), JSON.stringify(lines.slice(0, 6)));

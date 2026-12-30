@@ -21,8 +21,8 @@ android {
         applicationId = "com.hotelconcierge.app"
         minSdk = 26          // Android 8.0 and newer
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.6.0"
+        versionCode = 11
+        versionName = "1.7.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -11,7 +11,7 @@ import { config } from '../config.js';
 import { query, transaction } from '../db/pool.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { ownerLoginLimiter } from '../middleware/auth.js';
-import { disconnectHotel } from '../lib/realtime.js';
+import { disconnectHotel, endStaffSessions } from '../lib/realtime.js';
 import { GRACE_DAYS, HOTEL_ACTIVE, HOTEL_TODAY, STAFF_BLOCKED, statusOf } from '../lib/subscription.js';
 import { backupStatus, CHAT_KEEP_HOURS } from '../jobs/retention.js';
 import { serviceAccountEmail } from '../lib/googleSheets.js';
@@ -285,6 +285,7 @@ router.put('/hotels/:id/login', async (req, res) => {
     if (err.code === '23505') throw new HttpError(409, 'That admin login is already used by another account');
     throw err;
   }
+  if (hash) endStaffSessions(id, adminId, 'Your password was changed. Please log in again.');
   res.json({ ok: true, adminId });
 });
 

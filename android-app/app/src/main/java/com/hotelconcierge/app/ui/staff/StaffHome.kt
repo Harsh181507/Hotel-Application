@@ -171,6 +171,7 @@ fun StaffHome(session: Session.Staff) {
         is StaffRoute.Chat -> StaffChatScreen(r.conversation, onBack = { route = null })
         is StaffRoute.Page -> Box(Modifier.fillMaxSize()) { StaffPage(r.key, session, onBack = { route = null }, onOpen = { route = StaffRoute.Page(it) }) }
         null -> Column(Modifier.fillMaxSize()) {
+            DutyBar(session)
             if (!connected) {
                 Text(
                     "Reconnecting…", color = Color.White, style = MaterialTheme.typography.labelMedium,
@@ -263,6 +264,7 @@ private data class MoreEntry(val key: String, val label: String, val text: Strin
 
 @Composable
 private fun MoreScreen(session: Session.Staff, pendingPayments: Int, onOpen: (String) -> Unit) {
+    val duty by SessionStore.duty.collectAsState()
     val context = LocalContext.current
     val entries = buildList {
         if (session.isDesk) {
@@ -316,7 +318,10 @@ private fun MoreScreen(session: Session.Staff, pendingPayments: Int, onOpen: (St
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HC.GreenSoft).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.NotificationsActive, null, tint = HC.GreenDark)
                 Spacer(Modifier.width(10.dp))
-                Text("Alerts are on: new work rings this phone even when the app is closed, until you log out.", color = HC.GreenDark, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (duty == "off") "You are off duty: this phone does not ring. You stay logged in."
+                    else "New work rings this phone, even when the app is closed, until you go off duty.", color = HC.GreenDark, style = MaterialTheme.typography.bodySmall,
+                )
             }
             Spacer(Modifier.height(16.dp))
             HorizontalDivider(color = HC.Border)
@@ -325,7 +330,7 @@ private fun MoreScreen(session: Session.Staff, pendingPayments: Int, onOpen: (St
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.AutoMirrored.Outlined.Logout, null, tint = HC.Maroon)
-                Text("  Log out (stops alerts on this phone)", color = HC.Maroon, style = MaterialTheme.typography.titleSmall)
+                Text("  Log out of this phone", color = HC.Maroon, style = MaterialTheme.typography.titleSmall)
             }
         }
     }

@@ -4,8 +4,11 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { AREAS, historyLines, listHistory, recordWork } from '../lib/history.js';
-import { appendTo, backupSheetId, googleReady, isPublicSheet, serviceAccountEmail } from '../lib/googleSheets.js';
+import { appendTo, backupSheetId, googleReady, isPublicSheet, readSheet, serviceAccountEmail } from '../lib/googleSheets.js';
 import { HISTORY_HEADER, historySheetState, saveHotelHistory, setHistorySheet } from '../jobs/historySheet.js';
+import { KEEP, keepState, setKeep } from '../jobs/cleanup.js';
+import { dayOf, monthOf, monthsOf, staysOf, sum } from '../lib/sheetSales.js';
+import { xlsx } from '../lib/xlsx.js';
 import { HttpError } from '../lib/errors.js';
 import { query } from '../db/pool.js';
 
@@ -57,6 +60,67 @@ router.put('/sheet', sheetLimiter, async (req, res) => {
   const now = await state(req);
   if (now.link !== before.link) await recordWork(req, 'settings', sheet ? 'Google Sheet connected' : 'Google Sheet disconnected');
   res.json(now);
+});
+
+// ---------- Old records ----------
+
+// GET /api/staff/history/keep  -> { keep, sheet, old: { '1': 12 }, last }
+router.get('/keep', async (req, res) => res.json(await keepState(req.user.hotelId)));
+
+// PUT /api/staff/history/keep  { keep: '' | 7d | 1 | 3 | 6 }
+router.put('/keep', sheetLimiter, async (req, res) => {
+  const { keep } = z.object({ keep: z.enum(Object.keys(KEEP)) }).parse(req.body);
+  const { hotelId } = req.user;
+  const before = await keepState(hotelId);
+  if (keep !== before.keep) await recordWork(req, 'settings', 'Old records', keep ? `Deleted after ${KEEP[keep]}` : 'Never deleted');
+  await setKeep(hotelId, keep);
+  res.json(await keepState(hotelId));
+});
+
+// ---------- Monthly sales, read from the Google Sheet and not from the database ----------
+
+const salesLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 60, keyGenerator: (req) => `sales:${req.user.hotelId}`, standardHeaders: 'draft-7', legacyHeaders: false });
+async function salesRows(req) {
+  const { rows: [h] } = await query('SELECT name, history_sheet_id AS sheet FROM hotels WHERE id = $1', [req.user.hotelId]);
+  if (!googleReady || !h.sheet) return null;
+  const [[head = []], rows] = await readSheet(h.sheet, ['A1:O1', 'A2:P']).catch((err) => { throw new HttpError(502, err.message); });
+  if (head.length && HISTORY_HEADER.slice(0, 15).some((x, i) => String(head[i] ?? '').trim() !== x)) {
+    throw new HttpError(409, `The columns of the Google Sheet were changed. Put the headings in the first row back as they were: ${HISTORY_HEADER.join(', ')}.`);
+  }
+  return { name: h.name, rows, stays: staysOf(rows) };
+}
+
+// GET /api/staff/history/sales  -> every month, newest first, each with its days
+router.get('/sales', salesLimiter, async (req, res) => {
+  const all = await salesRows(req);
+  res.json({ connected: Boolean(all), months: all ? monthsOf(all.stays).map((m) => monthOf(all.stays, m.month)) : [] });
+});
+
+// GET /api/staff/history/sales/2026-12.xlsx, or /2026.xlsx for April 2026 to March 2027
+router.get('/sales/:file', salesLimiter, async (req, res) => {
+  const want = /^(\d{4}(?:-(?:0[1-9]|1[0-2]))?)\.xlsx$/.exec(req.params.file)?.[1];
+  if (!want) throw new HttpError(400, 'Please choose a month or a year.');
+  const all = await salesRows(req);
+  if (!all) throw new HttpError(409, 'Connect a Google Sheet in Settings first.');
+  const year = want.length === 4 ? Number(want) : 0;
+  const inside = (day) => day && (year ? day >= `${year}-04` && day < `${year + 1}-04` : day.startsWith(want));
+  const own = all.stays.filter((s) => inside(s.day));
+  if (!own.length) throw new HttpError(404, `There are no stays of that ${year ? 'year' : 'month'} in the sheet.`);
+  const title = (m) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+  const label = year ? `${title(`${year}-04`)} to ${title(`${year + 1}-03`)}` : title(want);
+  const t = sum(own);
+  const rs = (p) => p / 100;
+  const totals = [
+    [`${all.name}, sales of ${label}`], [], ['Billed', rs(t.sales)], ['Paid', rs(t.paid)], ['Still due', rs(t.due)], ['GST in the bills', rs(t.gst)], ['Discounts', rs(t.discounts)], ['Stays', t.stays], ['Stays with a bill', t.bills],
+    [], ['Paid by'], ...t.methods.map((m) => [m.method, rs(m.amount)]), [],
+    ...(year
+      ? [['Month', 'Billed', 'Paid', 'Still due', 'GST', 'Discounts', 'Stays'], ...monthsOf(own).map((m) => [title(m.month), rs(m.sales), rs(m.paid), rs(m.due), rs(m.gst), rs(m.discounts), m.stays])]
+      : [['Day', 'Billed'], ...monthOf(own, want).days.map((d) => [{ day: d.day }, rs(d.amount)])]),
+  ];
+  const list = all.rows.filter((r) => inside(dayOf(r[1]))).map((r) => HISTORY_HEADER.map((_, i) => r[i] ?? ''));
+  const file = await xlsx([{ name: 'Totals', rows: totals }, { name: 'Stays', table: true, rows: [HISTORY_HEADER, ...list] }]);
+  await recordWork(req, 'settings', 'Sales downloaded', `Excel, ${label}`);
+  res.attachment(`sales-${year ? `${year}-${String(year + 1).slice(2)}` : want}.xlsx`).type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(file);
 });
 
 // GET /api/staff/history/stay-12  or  /menu-2026-10-14  -> every line of that row

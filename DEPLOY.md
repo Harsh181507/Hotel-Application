@@ -83,7 +83,7 @@ Every check-in (date, hotel, room, guest name, phone, guest ID) is copied to
 one Google Sheet in your Drive, for all your hotels. If Google is down, the
 server keeps trying every minute, so no guest is lost. Changing a guest's name
 or phone adds a new row. Guest chats are deleted 24 hours after checkout
-(`CHAT_KEEP_HOURS`); bills, tasks, orders and feedback are kept.
+(`CHAT_KEEP_HOURS`). What else is deleted, and when: see 3d.
 
 Set it up once (about 10 minutes):
 
@@ -116,6 +116,26 @@ items, GST, paid, still due). It uses the same `GOOGLE_SERVICE_ACCOUNT_JSON` as
 above; `GOOGLE_SHEET_ID` is not needed for it. In the sheet: Share, keep it
 "Restricted", add the e-mail shown in Settings as Editor, then paste the link.
 A sheet that anyone with the link can open is refused.
+
+**Old records.** Finished stays are deleted from the database 1 month after
+check-out (Settings, Old records: 7 days, 1, 3, 6 months or never), with their
+orders, bookings, bill, payments and rating. This happens only when the hotel's
+own sheet is connected and has the same stay with the same bill at that moment.
+Current guests and unpaid bills are never deleted. Hotels must not delete the
+sheet: old stays are only there. **History, Monthly sales** and its Excel files
+are read from the sheet.
+
+The sheet's second tab, **Work history**, is made by the app and gets every line
+of the History page (who did what, and when) within a minute or so. Ratings are
+not written to the sheet. The tab with the stays must stay the first one.
+History lines are deleted from the database only after they are in that tab:
+routine order lines 24 hours after check-out, request lines after 8 days, the
+rest with the old records. Without a sheet they stay in the app.
+
+Always on, also without a sheet: order notes are deleted 24 hours after
+check-out, finished stays' requests after 8 days, cleaning records after 8
+days, and pictures no dish uses after 24 hours. The
+clean-up runs every hour (`CLEANUP_MS`).
 
 ## 3e. Menu photos from Google Drive
 

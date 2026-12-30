@@ -101,3 +101,8 @@ private fun toJson(value: Any?): JsonElement = when (value) {
     is Map<*, *> -> JsonObject(value.entries.associate { (k, v) -> k.toString() to toJson(v) })
     else -> JsonPrimitive(value.toString())
 }
+
+/** Reads this staff member's own duty from the server. Without internet the last known one stays. */
+suspend fun loadDuty() {
+    runCatching { Api.get<MyDuty>("/api/staff/me") }.onSuccess { SessionStore.setDuty(it.duty) }
+}

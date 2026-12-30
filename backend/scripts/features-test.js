@@ -341,6 +341,49 @@ try {
   assert.ok(outcomes.cancelled && outcomes.preparing, JSON.stringify(outcomes));
   step(`15 times accept + cancel + change at the same moment: always one clear result (${JSON.stringify(outcomes)})`);
 
+  // ---------- 2c. On duty / off duty, and staying logged in on a phone ----------
+  section('2c. Duty and phone login');
+  const phoneLogin = (login, password = 'Test-pass-123') => ok('POST', '/api/auth/staff/login', { body: { email: login, password, phone: true } });
+  const life = (token) => { const p = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); return (p.exp - p.iat) / 3600; };
+  const cook = await makeStaff('kitchen', '', 'phone');
+  let phone = (await phoneLogin(cook.login)).token;
+  assert.deepEqual([life(phone), life(cook.token)], [365 * 24, 12]);
+  assert.equal((await ok('GET', '/api/staff/me', { token: phone })).duty, 'on');
+  step('a phone stays logged in; a browser still logs out after 12 hours');
+
+  for (const who of [admin, kitchen.token, maint.token, hk.token]) {
+    assert.equal((await ok('PUT', '/api/staff/me/duty', { token: who, body: { duty: 'off' } })).duty, 'off');
+    assert.equal((await ok('GET', '/api/staff/me', { token: who })).duty, 'off');
+    await ok('PUT', '/api/staff/me/duty', { token: who, body: { duty: 'on' } });
+  }
+  assert.equal((await call('PUT', '/api/staff/me/duty', { token: kitchen.token, body: { duty: 'break' } })).status, 400);
+  assert.equal((await call('PUT', '/api/staff/me/duty', { token: guest, body: { duty: 'off' } })).status, 403);
+  step('every job can go on and off duty; it is remembered');
+
+  assert.equal((await ok('PUT', '/api/staff/me/duty', { token: phone, body: { duty: 'off' } })).alone, false);
+  const deskWarned = nextEvent(deskS, 'hk:alert', (x) => /Nobody in the kitchen is on duty/.test(x.title));
+  const ownPhones = nextEvent(kitchenS, 'hk:changed', (x) => x.staffId === kitchen.id && x.duty === 'off');
+  assert.equal((await ok('PUT', '/api/staff/me/duty', { token: kitchen.token, body: { duty: 'off' } })).alone, true);
+  await Promise.all([deskWarned, ownPhones]);
+  assert.equal((await ok('GET', '/api/staff/users', { token: admin })).find((u) => u.id === kitchen.id).duty, 'off');
+  await ok('PUT', '/api/staff/me/duty', { token: kitchen.token, body: { duty: 'on' } });
+  step('the last one in the kitchen goes off duty: the front desk is warned; Team shows who is off');
+
+  const ended = async (change, text) => {
+    const s = await connect(phone); sockets.push(s);
+    const out = nextEvent(s, 'service:paused');
+    await ok('PATCH', `/api/staff/users/${cook.id}`, { token: admin, body: change });
+    await out;
+    const r = await call('GET', '/api/staff/me', { token: phone });
+    assert.equal(r.status, 401); assert.match(r.data.error, text);
+  };
+  await ended({ password: 'Other-pass-456' }, /password was changed/);
+  phone = (await phoneLogin(cook.login, 'Other-pass-456')).token;
+  await ended({ role: 'maintenance' }, /job was changed/);
+  phone = (await phoneLogin(cook.login, 'Other-pass-456')).token;
+  await ended({ active: false }, /disabled/);
+  step('new password, new job or login switched off: that phone is logged out at once');
+
   // ---------- 3. Housekeeping ----------
   section('3. Housekeeping board');
   const roomUpdate = nextEvent(hkS, 'room:updated', (r) => r.id === room.id && r.hk_status === 'dirty');

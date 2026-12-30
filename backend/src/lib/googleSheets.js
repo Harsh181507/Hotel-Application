@@ -88,11 +88,28 @@ export async function appendRows(header, rows) {
   await sheets('POST', `/values/${range('A1')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: rows });
 }
 
-/** The same for a hotel's own sheet: its first tab, whatever that is called. */
-export async function appendTo(id, header, rows) {
-  const first = await sheets('GET', '/values/A1:A1', null, id);
-  await sheets('POST', '/values/A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: first.values?.length ? rows : [header, ...rows] }, id);
+/** The same for a hotel's own sheet: its first tab, whatever that is called, or the tab with this name. */
+export async function appendTo(id, header, rows, name = '') {
+  const at = name && encodeURIComponent(`'${name}'!`);
+  const first = await sheets('GET', `/values/${at}A1:A1`, null, id);
+  await sheets('POST', `/values/${at}A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: first.values?.length ? rows : [header, ...rows] }, id);
 }
+
+/** Adds a tab after the others, unless it is there. */
+export async function addTab(id, name) {
+  const book = await sheets('GET', '?fields=sheets.properties.title', null, id);
+  if (book.sheets.some((s) => s.properties.title === name)) return;
+  await sheets('POST', ':batchUpdate', { requests: [{ addSheet: { properties: { title: name } } }] }, id);
+}
+
+/** Reads ranges like "A2:O" of a hotel's sheet: a list of rows for each range. Numbers come as numbers. */
+export async function readSheet(id, ranges) {
+  const data = await sheets('GET', `/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&${ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join('&')}`, null, id);
+  return data.valueRanges.map((r) => r.values ?? []);
+}
+
+/** Writes into cells that are already there: [{ range: 'N7', values: [['Cash']] }]. */
+export const fillSheet = (id, data) => sheets('POST', '/values:batchUpdate', { valueInputOption: 'RAW', data }, id);
 
 /** Guests' names and phone numbers must not be readable by everyone who has the link. */
 export async function isPublicSheet(id) {

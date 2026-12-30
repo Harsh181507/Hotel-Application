@@ -12,11 +12,12 @@ const router = Router();
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MINUTES = 15;
 
-// POST /api/auth/staff/login  { email, password }
+// POST /api/auth/staff/login  { email, password, phone? }   (phone: the Android app, which stays logged in)
 router.post('/staff/login', staffLoginLimiter, async (req, res) => {
-  const { email, password } = z.object({
+  const { email, password, phone } = z.object({
     email: z.string().trim().toLowerCase().max(200),
     password: z.string().max(200),
+    phone: z.boolean().default(false),
   }).parse(req.body);
 
   const { rows: [staff] } = await query(
@@ -30,7 +31,7 @@ router.post('/staff/login', staffLoginLimiter, async (req, res) => {
   // Only told after a correct password, so the message reveals nothing to strangers.
   if (!staff.hotel_active) throw new HttpError(403, STAFF_BLOCKED);
   res.json({
-    token: signStaffToken(staff),
+    token: signStaffToken(staff, { phone }),
     staff: { id: staff.id, name: staff.name, email: staff.email, role: staff.role, hotelName: staff.hotel_name },
   });
 });

@@ -1,6 +1,7 @@
 // Giving housekeeping jobs to people: by the manager or front desk, or by the app when nobody did.
 // A guest's cleaning request and its room are one job, so they always go to the same person.
 import { query } from '../db/pool.js';
+import { DEPARTMENT_LABELS, departmentOf } from './departments.js';
 import { emitOps, emitTo } from './realtime.js';
 import { HttpError, notFound } from './errors.js';
 import { record } from './history.js';
@@ -155,6 +156,39 @@ export async function releaseJobsOf(hotelId, staffId, name, { gone = false } = {
   return handBack(hotelId, staffId, {
     requestIds: requests.map((q) => q.id), roomIds: rooms.map((r) => r.id), note: `${firstName(name)} ${gone ? 'left the team' : 'went off duty'}`,
   });
+}
+
+/**
+ * On duty, on a break (housekeepers only) or off duty. Off duty, the phone stays silent; housekeepers
+ * also get no jobs. alone = nobody else of that department is on duty now.
+ */
+export async function changeDuty(by, staffId, duty) {
+  const { hotelId } = by;
+  const { rows: [person] } = await query(
+    `UPDATE staff n SET duty = $3 FROM staff o WHERE o.id = n.id AND n.id = $1 AND n.hotel_id = $2 AND n.active AND ($3 <> 'break' OR n.role = 'housekeeping')
+     RETURNING n.name, n.role, o.duty AS was`, [staffId, hotelId, duty],
+  );
+  if (!person) throw notFound('Staff member not found');
+  const housekeeper = person.role === 'housekeeping';
+  const desk = !departmentOf(person);
+  const { rows: [others] } = await query(
+    `SELECT count(*)::int AS n FROM staff WHERE hotel_id = $1 AND id <> $2 AND active AND duty = 'on' AND role = ANY($3)`,
+    [hotelId, staffId, desk ? ['admin', 'reception'] : [person.role]],
+  );
+  const alone = duty !== 'on' && others.n === 0;
+  if (person.was !== duty) {
+    await record({
+      hotelId, staffId: by.id, area: housekeeper ? 'housekeeping' : 'team',
+      action: { on: 'On duty', break: 'On a break', off: 'Off duty' }[duty], detail: person.name,
+    });
+    emitTo(hotelId, { desk: true, managers: housekeeper, staffIds: [staffId] }, 'hk:changed', { staffId, duty });
+    if (housekeeper && duty === 'off') await releaseJobsOf(hotelId, staffId, person.name);
+    // Orders and repairs would ring nobody: the front desk should know.
+    if (alone && ['kitchen', 'maintenance'].includes(person.role)) {
+      emitTo(hotelId, { desk: true }, 'hk:alert', { title: `Nobody in ${DEPARTMENT_LABELS[person.role]} is on duty`, body: `${person.name} went off duty. Please watch the new ${person.role === 'kitchen' ? 'orders' : 'repairs'}.` });
+    }
+  }
+  return { duty, alone };
 }
 
 /** After a switch between auto and manual, the jobs nobody has yet follow the new way. */

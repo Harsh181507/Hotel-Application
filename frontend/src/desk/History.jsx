@@ -8,6 +8,7 @@ import { rupees } from '../lib/money.js';
 import { dayLabel, timeLabel } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
+import MonthlySales from './MonthlySales.jsx';
 
 const ICONS = {
   menu: UtensilsCrossed, team: Users, settings: SettingsIcon, answers: BookOpen, rooms: BedDouble, housekeeping: Sparkles,
@@ -68,8 +69,23 @@ function Details({ g, call, onClose }) {
   );
 }
 
+/** The history, and the monthly sales from the Google Sheet (admin). */
+export default function HistoryPage(props) {
+  const [tab, setTab] = useState('history');
+  return (
+    <div className="page">
+      <div className="chips">
+        {[['history', 'History'], ['sales', 'Monthly sales']].map(([key, label]) => (
+          <button key={key} type="button" className={`chip ${tab === key ? 'chip-active' : ''}`} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>
+        ))}
+      </div>
+      {tab === 'sales' ? <MonthlySales {...props} /> : <History {...props} />}
+    </div>
+  );
+}
+
 /** Who did what: one row for each guest stay, one row a day for other work (admin). */
-export default function History({ call, socket }) {
+function History({ call, socket }) {
   const [rows, setRows] = useState(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState('');
@@ -108,7 +124,7 @@ export default function History({ call, socket }) {
   }
 
   return (
-    <div className="page">
+    <>
       <div className="page-head">
         <div>
           <h1 className="page-title">History</h1>
@@ -126,6 +142,6 @@ export default function History({ call, socket }) {
       ))}
       {more && <button className="btn btn-ghost btn-block history-older" onClick={older} disabled={busy}>{busy ? 'Loading…' : 'Show older'}</button>}
       {open && <Details g={rows.find((g) => g.key === open.key) ?? open} call={call} onClose={() => setOpen(null)} />}
-    </div>
+    </>
   );
 }

@@ -3,14 +3,17 @@
 //     Google Sheet. A row that fails is retried on the next run, so nothing
 //     is lost while Google or the network is down.
 //  2. Deletes each guest's chat CHAT_KEEP_HOURS (default 24) after checkout.
-//     Chats are temporary; bills, tasks, orders and feedback are kept.
+//     Chats are temporary.
 //  3. Writes finished stays to each hotel's own Google Sheet (historySheet.js).
+//  4. Every CLEANUP_MS (default 1 hour): clears what is no longer needed (cleanup.js).
 import { query } from '../db/pool.js';
 import { appendRows, googleReady, sheetsEnabled } from '../lib/googleSheets.js';
+import { cleanUpAll, tidy } from './cleanup.js';
 import { saveAllHistory } from './historySheet.js';
 
 const INTERVAL_MS = Number(process.env.RETENTION_CHECK_MS || 60_000);
 export const CHAT_KEEP_HOURS = Math.min(Math.max(Number(process.env.CHAT_KEEP_HOURS ?? 24), 1), 24 * 365);
+const CLEANUP_MS = Number(process.env.CLEANUP_MS || 60 * 60_000);
 const BATCH = 200;
 
 export const backupStatus = { enabled: sheetsEnabled, lastSuccessAt: null, lastError: '', lastErrorAt: null };
@@ -62,6 +65,7 @@ export async function deleteOldChats() {
 export function startRetentionJob() {
   if (sheetsEnabled) console.log('[backup] guests are copied to the Google Sheet');
   let running = false;
+  let cleanAt = 0;
   const run = async () => {
     if (running) return;
     running = true;
@@ -69,6 +73,11 @@ export function startRetentionJob() {
       await backUpGuests().catch((err) => console.error('[backup]', err.message));
       await deleteOldChats().catch((err) => console.error('[chat cleanup]', err.message));
       if (googleReady) await saveAllHistory().catch((err) => console.error('[history sheet]', err.message));
+      if (Date.now() >= cleanAt) {
+        cleanAt = Date.now() + CLEANUP_MS;
+        await tidy().catch((err) => console.error('[clean-up]', err.message));
+        if (googleReady) await cleanUpAll().catch((err) => console.error('[old records]', err.message));
+      }
     } finally {
       running = false;
     }

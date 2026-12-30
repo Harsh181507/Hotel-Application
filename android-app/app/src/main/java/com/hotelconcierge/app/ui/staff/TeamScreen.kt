@@ -70,6 +70,7 @@ fun TeamScreen(session: Session.Staff, onBack: () -> Unit) {
 
     suspend fun load() { users = runCatching { Api.get<List<StaffUser>>("/api/staff/users") }.getOrDefault(users ?: emptyList()) }
     LaunchedEffect(Unit) { load() }
+    OnLive("hk:changed") { load() }
 
     Column(Modifier.fillMaxSize()) {
         val list = users
@@ -93,6 +94,7 @@ fun TeamScreen(session: Session.Staff, onBack: () -> Unit) {
                                 color = HC.Muted, style = MaterialTheme.typography.bodySmall,
                             )
                         }
+                        if (u.active && u.duty != "on") { StatusPill(if (u.duty == "break") "Break" else "Off duty", Tone.Grey); Spacer(Modifier.width(6.dp)) }
                         if (!u.active) StatusPill("Disabled", Tone.Red)
                         else StatusPill(ROLES[u.role] ?: u.role, if (u.role == "admin") Tone.Amber else Tone.Green)
                     }

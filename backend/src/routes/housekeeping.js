@@ -4,9 +4,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { HK_ASSIGNERS } from '../lib/departments.js';
-import { assignJobs, dailyReport, declineJob, handOverWaiting, releaseJobsOf } from '../lib/assign.js';
+import { assignJobs, changeDuty, dailyReport, declineJob, handOverWaiting } from '../lib/assign.js';
 import { housekeepingSetup, listHousekeepers } from '../lib/duty.js';
-import { emitTo } from '../lib/realtime.js';
 import { requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { recordWork } from '../lib/history.js';
@@ -63,17 +62,9 @@ router.put('/duty', async (req, res) => {
   const { hotelId } = req.user;
   const staffId = b.staffId ?? req.user.id;
   if (staffId !== req.user.id && !HK_ASSIGNERS.includes(req.user.role)) throw new HttpError(403, 'Your role cannot do this');
-  const { rows: [person] } = await query(
-    `UPDATE staff n SET duty = $3 FROM staff o WHERE o.id = n.id AND n.id = $1 AND n.hotel_id = $2 AND n.role = 'housekeeping' AND n.active
-     RETURNING n.name, n.duty, o.duty AS was`, [staffId, hotelId, b.duty],
-  );
+  const { rows: [person] } = await query("SELECT 1 FROM staff WHERE id = $1 AND hotel_id = $2 AND role = 'housekeeping'", [staffId, hotelId]);
   if (!person) throw notFound('Housekeeper not found');
-  if (person.was !== b.duty) {
-    await recordWork(req, 'housekeeping', { on: 'On duty', break: 'On a break', off: 'Off duty' }[b.duty], person.name);
-    emitTo(hotelId, { desk: true, managers: true, staffIds: [staffId] }, 'hk:changed', { staffId, duty: b.duty });
-    if (b.duty === 'off') await releaseJobsOf(hotelId, staffId, person.name);
-  }
-  res.json({ duty: person.duty });
+  res.json(await changeDuty(req.user, staffId, b.duty));
 });
 
 // POST /api/staff/housekeeping/assign  { staffId, requestIds?, roomIds?, note? }  -> one person gets these jobs
@@ -93,6 +84,7 @@ router.post('/rooms/:id/decline', requireRoles('housekeeping'), async (req, res)
 // GET /api/staff/housekeeping/report?day=2026-10-14  -> jobs done and average minutes per housekeeper
 router.get('/report', assigner, async (req, res) => {
   const { day } = z.object({ day: z.iso.date().optional() }).parse(req.query);
+  if (day && day < new Date(Date.now() - 8 * 864e5).toISOString().slice(0, 10)) throw new HttpError(404, 'Cleaning records are kept for 7 days.');
   res.json(await dailyReport(req.user.hotelId, day ?? null));
 });
 

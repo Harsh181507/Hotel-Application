@@ -40,11 +40,22 @@ object SessionStore {
     private val _session = MutableStateFlow<Session?>(null)
     val session: StateFlow<Session?> = _session
 
+    private val _duty = MutableStateFlow("on")
+    /** This staff member's own on | break | off. Remembered, so an off-duty phone stays silent after a restart too. */
+    val duty: StateFlow<String> = _duty
+
+    fun setDuty(value: String) {
+        if (session.value !is Session.Staff) return
+        prefs.edit().putString("duty", value).apply()
+        _duty.value = value
+    }
+
     /** A message for the next login screen, e.g. "You have been checked out". */
     var notice: String? = null
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
+        _duty.value = prefs.getString("duty", null) ?: "on"
         _session.value = read()
     }
 
@@ -65,6 +76,7 @@ object SessionStore {
         }
         e.putString("server", session.server).putString("token", session.token).apply()
         notice = null
+        _duty.value = "on" // the real value follows from the server
         _session.value = session
     }
 

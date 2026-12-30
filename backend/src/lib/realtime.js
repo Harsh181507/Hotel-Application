@@ -59,6 +59,13 @@ export function endGuestSessions(stayId, reason, extra = {}) {
   io.in(stayChannel(stayId)).disconnectSockets(true);
 }
 
+// Logs one staff member out on every open screen (login switched off, new password, new job).
+export function endStaffSessions(hotelId, staffId, message) {
+  if (!io) return;
+  io.to(memberChannel(hotelId, staffId)).emit('service:paused', { message });
+  io.in(memberChannel(hotelId, staffId)).disconnectSockets(true);
+}
+
 // Closes every open connection of a hotel whose service was paused. Their
 // screens then try to reconnect, are refused and show the "paused" message.
 export function disconnectHotel(hotelId, message) {

@@ -101,7 +101,6 @@ fun TasksScreen(session: Session.Staff, showLate: Int = 0) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (housekeeper) DutyBar(hk, setHk)
         StaffHeader(if (session.isDesk) "Tasks" else if (session.isHkManager) "Guest requests" else "${DEPARTMENTS[session.role]} tasks")
         if (session.isHkManager) ModeSwitch(hk, setHk)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

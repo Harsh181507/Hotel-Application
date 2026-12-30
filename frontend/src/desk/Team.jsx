@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { UserPlus, Pencil } from 'lucide-react';
-import { ROLES } from '../lib/requestTypes.js';
+import { DUTY, ROLES } from '../lib/requestTypes.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
 import Field from '../components/Field.jsx';
@@ -39,6 +39,7 @@ export default function Team({ call, staffId }) {
               <strong>{u.name}{u.id === staffId && ' (you)'}</strong>
               <span className="muted small">{u.login}{u.floors && ` · floors ${u.floors}`}</span>
             </div>
+            {u.active && u.duty !== 'on' && <span className="status status-grey">{DUTY[u.duty].label}</span>}
             <span className={`status ${u.active ? 'status-green' : 'status-grey'}`}>{u.active ? ROLES[u.role] : 'Disabled'}</span>
             <button className="icon-btn" onClick={() => setEditing(u)} aria-label="Edit"><Pencil size={16} /></button>
           </div>

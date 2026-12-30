@@ -11,11 +11,11 @@ import { requireAdmin, requireRoles, requireStaff, userLimiter } from '../middle
 import { HttpError, notFound } from '../lib/errors.js';
 import { newAccessCode, newRoomToken } from '../lib/codes.js';
 import { broadcastMessage, listMessages, markRead, saveMessage } from '../lib/chat.js';
-import { emitToStaff, endGuestSessions } from '../lib/realtime.js';
+import { emitToStaff, endGuestSessions, endStaffSessions } from '../lib/realtime.js';
 import { ALL_ROLES, departmentOf, DEPARTMENTS } from '../lib/departments.js';
 import { getRequest, listRequests, setRequestStatus } from '../lib/requests.js';
 import { listLate } from '../lib/late.js';
-import { declineJob, handOverWaiting, releaseJobsOf } from '../lib/assign.js';
+import { changeDuty, declineJob, handOverWaiting, releaseJobsOf } from '../lib/assign.js';
 import { housekeepingSetup } from '../lib/duty.js';
 import { declineReason } from './housekeeping.js';
 import { invalidateFaqCache } from '../lib/autopilot.js';
@@ -65,8 +65,16 @@ const publicStay = (s) => ({
 
 // ---------- Me ----------
 
-router.get('/me', (req, res) => {
-  res.json({ id: req.user.id, name: req.user.name, role: req.user.role });
+router.get('/me', async (req, res) => {
+  const { rows: [me] } = await query('SELECT duty FROM staff WHERE id = $1', [req.user.id]);
+  res.json({ id: req.user.id, name: req.user.name, role: req.user.role, duty: me.duty });
+});
+
+// PUT /api/staff/me/duty  { duty: on | off }   (housekeepers also: break)
+router.put('/me/duty', async (req, res) => {
+  const { duty } = z.object({ duty: z.enum(['on', 'break', 'off']) }).parse(req.body);
+  if (duty === 'break' && req.user.role !== 'housekeeping') throw new HttpError(400, 'Choose on duty or off duty');
+  res.json(await changeDuty(req.user, req.user.id, duty));
 });
 
 // POST /api/staff/me/password  { currentPassword, newPassword }
@@ -467,7 +475,7 @@ router.put('/settings', requireAdmin, async (req, res) => {
 
 // ---------- Staff accounts (admin) ----------
 
-const USER_COLUMNS = 'id, name, email AS login, role, floors, active, created_at';
+const USER_COLUMNS = 'id, name, email AS login, role, floors, active, duty, created_at';
 
 router.get('/users', requireAdmin, async (req, res) => {
   const { rows } = await query(`SELECT ${USER_COLUMNS} FROM staff WHERE hotel_id = $1 ORDER BY active DESC, role, name`, [req.user.hotelId]);
@@ -534,6 +542,11 @@ router.patch('/users/:id', requireAdmin, async (req, res) => {
     u.password && 'new password',
   ].filter(Boolean);
   if (changes.length) await recordWork(req, 'team', 'Staff changed', [user.name, ...changes].join(', '));
+  if (userId !== req.user.id) {
+    if (!user.active && old.active) endStaffSessions(req.user.hotelId, userId, 'Your login was switched off.');
+    else if (u.password) endStaffSessions(req.user.hotelId, userId, 'Your password was changed. Please log in again.');
+    else if (user.role !== old.role) endStaffSessions(req.user.hotelId, userId, 'Your job was changed. Please log in again.');
+  }
   // A housekeeper who left (or changed job) hands their unfinished rooms to the others.
   if (!user.active || user.role !== 'housekeeping') {
     await reassignRoomsOf(req.user.hotelId, user.id);
