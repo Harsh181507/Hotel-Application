@@ -214,7 +214,7 @@ try {
   const slowOrder = Promise.all([deskS, kitchenS].map((s) => nextEvent(s, 'order:escalated', (o) => o.id === order.id, LATE)));
   const hkNotTold = noEvent(hkS, 'order:escalated', (o) => o.id === order.id, LATE);
   await pool.query("UPDATE orders SET updated_at = now() - interval '90 seconds' WHERE id = $1", [order.id]);
-  assert.equal((await slowOrder)[0].why, 'The kitchen has not started');
+  assert.equal((await slowOrder)[0].why, 'The kitchen has not accepted it');
   await hkNotTold;
   assert.ok((await ok('GET', '/api/staff/late', { token: kitchen.token })).some((x) => x.page === 'orders' && x.id === order.id));
   step('an order the kitchen does not start alerts the kitchen and the front desk');
@@ -236,6 +236,110 @@ try {
   const bill = await ok('GET', `/api/staff/stays/${created.stayId}/bill`, { token: admin });
   assert.equal(bill.total_paise, order.total_paise);
   step(`guest can cancel before cooking starts; running bill excludes cancelled orders (₹${bill.total_paise / 100})`);
+
+  // ---------- 2b. Changing or cancelling an order, only until the kitchen accepts it ----------
+  section('2b. Order changes before the kitchen accepts');
+  const G = '/api/guest/orders';
+  const S = '/api/staff/dining/orders';
+  const place = (quantity = 2) => ok('POST', G, { token: guest, body: { items: [{ id: a.id, quantity }], note: 'Hot' } });
+  const refused = async (status, method, path, token, body, text) => {
+    const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    assert.equal(res.status, status, `${method} ${path}`);
+    if (text) assert.match((await res.json()).error, text);
+  };
+  const chargeOf = async (id) => (await pool.query('SELECT * FROM charges WHERE order_id = $1', [id])).rows[0];
+
+  let o = await place();
+  const told = Promise.all([deskS, kitchenS].map((s) => nextEvent(s, 'order:changed', (x) => x.id === o.id)));
+  const guestNotTold = noEvent(guestS, 'order:changed', (x) => x.id === o.id, 1500);
+  const guestSees = nextEvent(guestS, 'order:updated', (x) => x.id === o.id);
+  o = await ok('PUT', `${G}/${o.id}`, { token: guest, body: { items: [{ line: o.items[0].line, quantity: 3 }, { id: b.id, quantity: 1 }], note: 'Hot', edits: 0 } });
+  assert.equal(o.total_paise, a.price_paise * 3 + b.price_paise);
+  assert.equal(o.edits, 1);
+  const [seen] = await told;
+  assert.equal(seen.change, `added 1× ${b.name}; ${a.name} 2 → 3`);
+  assert.equal(seen.by_guest, true);
+  await guestSees;
+  await guestNotTold;
+  let charge = await chargeOf(o.id);
+  assert.equal(charge.amount_paise, o.total_paise);
+  assert.equal(charge.tax_paise, Math.round((o.total_paise * Number(charge.tax_pct)) / 100));
+  step('guest changes an order: total, room bill and GST follow; kitchen and front desk are told what changed');
+
+  await refused(409, 'PATCH', `${S}/${o.id}`, kitchen.token, { status: 'preparing', edits: 0 }, /just changed/);
+  await refused(409, 'PUT', `${G}/${o.id}`, guest, { items: [{ line: o.items[0].line, quantity: 1 }], edits: 0 }, /just changed/);
+  step('nobody accepts or overwrites a version they have not seen');
+
+  o = await ok('PUT', `${S}/${o.id}`, { token: kitchen.token, body: { items: [{ line: o.items[0].line, quantity: 1 }], edits: 1 } });
+  assert.deepEqual([o.items.length, o.items[0].quantity, o.note], [1, 1, 'Hot']);
+  o = await ok('PUT', `${S}/${o.id}`, { token: admin, body: { items: [{ line: o.items[0].line, quantity: 2 }], note: '' } });
+  assert.equal(o.note, '');
+  assert.ok((await ok('GET', '/api/guest/messages', { token: guest })).some((m) => m.body.startsWith(`The hotel changed your order #${o.id}`)));
+  await refused(403, 'PUT', `${S}/${o.id}`, hk.token, { items: [{ id: a.id, quantity: 1 }] });
+  step('the kitchen and the front desk can change it too, and the guest is told; other departments cannot');
+
+  // Prices and sold-out dishes.
+  await pool.query('UPDATE menu_items SET price_paise = price_paise + 1000, available = false WHERE id = $1', [a.id]);
+  await refused(409, 'PUT', `${G}/${o.id}`, guest, { items: [{ line: o.items[0].line, quantity: 3 }] }, /not available/);
+  o = await ok('PUT', `${G}/${o.id}`, { token: guest, body: { items: [{ id: a.id, quantity: 1 }] } });
+  assert.equal(o.total_paise, a.price_paise);
+  await pool.query('UPDATE menu_items SET price_paise = $2, available = true WHERE id = $1', [a.id, a.price_paise]);
+  await refused(400, 'PUT', `${G}/${o.id}`, guest, { items: [] });
+  await refused(400, 'PUT', `${G}/${o.id}`, guest, { items: [{ id: 999999999, quantity: 1 }] });
+  step('a dish keeps the price it was ordered at; a sold-out dish can be reduced but not increased; empty orders are refused');
+
+  // Accepted: closed for everybody, at every later step.
+  for (const status of ['preparing', 'on_the_way', 'delivered']) {
+    await ok('PATCH', `${S}/${o.id}`, { token: kitchen.token, body: { status } });
+    const items = [{ line: o.items[0].line, quantity: 2 }];
+    await refused(409, 'PUT', `${G}/${o.id}`, guest, { items }, /no longer be changed/);
+    await refused(409, 'POST', `${G}/${o.id}/cancel`, guest, {}, /no longer be changed or cancelled/);
+    for (const token of [kitchen.token, admin]) {
+      await refused(409, 'PUT', `${S}/${o.id}`, token, { items }, /no longer be changed/);
+      await refused(409, 'PATCH', `${S}/${o.id}`, token, { status: 'cancelled' }, /no longer be changed or cancelled/);
+    }
+  }
+  charge = await chargeOf(o.id);
+  assert.deepEqual([charge.amount_paise, charge.voided_at], [a.price_paise, null]);
+  step('once accepted, neither the guest, the kitchen nor the front desk can change or cancel it');
+
+  // Cancelled by the kitchen and by the front desk before it is accepted.
+  for (const token of [kitchen.token, admin]) {
+    const c = await place();
+    const heard = nextEvent(kitchenS, 'order:changed', (x) => x.id === c.id && x.status === 'cancelled');
+    await ok('PATCH', `${S}/${c.id}`, { token, body: { status: 'cancelled' } });
+    await heard;
+    assert.ok((await chargeOf(c.id)).voided_at);
+    await refused(409, 'PUT', `${G}/${c.id}`, guest, { items: [{ line: c.items[0].line, quantity: 1 }] }, /was cancelled/);
+    await refused(409, 'PATCH', `${S}/${c.id}`, kitchen.token, { status: 'preparing' }, /was cancelled/);
+  }
+  step('the kitchen and the front desk can cancel before accepting; it leaves the bill and cannot be revived');
+
+  // Accept, change and cancel pressed at the same moment: exactly one outcome, and the bill agrees with it.
+  const outcomes = { cancelled: 0, preparing: 0 };
+  for (let n = 0; n < 15; n++) {
+    const c = await place();
+    // Each of the three gets a head start in turn, so each of them wins sometimes.
+    const go = async (turn, ...request) => { await new Promise((r) => setTimeout(r, n % 3 === turn ? 0 : 4)); return call(...request); };
+    const [accept, cancel, edit] = await Promise.all([
+      go(0, 'PATCH', `${S}/${c.id}`, { token: kitchen.token, body: { status: 'preparing', edits: 0 } }),
+      go(1, 'POST', `${G}/${c.id}/cancel`, { token: guest }),
+      go(2, 'PUT', `${G}/${c.id}`, { token: guest, body: { items: [{ line: c.items[0].line, quantity: 5 }], edits: 0 } }),
+    ]);
+    const { rows: [end] } = await pool.query('SELECT status, total_paise, edits FROM orders WHERE id = $1', [c.id]);
+    const bill1 = await chargeOf(c.id);
+    assert.ok([accept, cancel, edit].every((r) => [200, 409].includes(r.status)));
+    assert.equal(accept.status === 200, end.status === 'preparing');
+    assert.equal(cancel.status === 200, end.status === 'cancelled');
+    assert.equal(edit.status === 200, end.edits === 1);
+    assert.ok(!(accept.status === 200 && edit.status === 200));
+    assert.equal(bill1.amount_paise, end.total_paise);
+    assert.equal(Boolean(bill1.voided_at), end.status === 'cancelled');
+    outcomes[end.status]++;
+    if (end.status === 'preparing') await ok('PATCH', `${S}/${c.id}`, { token: kitchen.token, body: { status: 'delivered' } });
+  }
+  assert.ok(outcomes.cancelled && outcomes.preparing, JSON.stringify(outcomes));
+  step(`15 times accept + cancel + change at the same moment: always one clear result (${JSON.stringify(outcomes)})`);
 
   // ---------- 3. Housekeeping ----------
   section('3. Housekeeping board');

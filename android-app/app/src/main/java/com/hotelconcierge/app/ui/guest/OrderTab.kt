@@ -24,10 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Receipt
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +61,7 @@ import com.hotelconcierge.app.data.Session
 import com.hotelconcierge.app.data.jsonOf
 import com.hotelconcierge.app.ui.ORDER_STATUS
 import com.hotelconcierge.app.ui.ORDER_STEPS
+import com.hotelconcierge.app.ui.common.EditOrderSheet
 import com.hotelconcierge.app.ui.common.EmptyState
 import com.hotelconcierge.app.ui.common.ErrorText
 import com.hotelconcierge.app.ui.common.Field
@@ -71,6 +70,7 @@ import com.hotelconcierge.app.ui.common.HcChip
 import com.hotelconcierge.app.ui.common.Loading
 import com.hotelconcierge.app.ui.common.PrimaryButton
 import com.hotelconcierge.app.ui.common.StatusPill
+import com.hotelconcierge.app.ui.common.Stepper
 import com.hotelconcierge.app.ui.common.VegMark
 import com.hotelconcierge.app.ui.rupees
 import com.hotelconcierge.app.ui.common.QuickTexts
@@ -92,6 +92,8 @@ fun OrderTab(session: Session.Guest, info: com.hotelconcierge.app.data.GuestInfo
     var category by remember { mutableStateOf("All") }
     val cart = remember { mutableStateMapOf<Int, Int>() }
     var checkout by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Order?>(null) }
+    var cancelling by remember { mutableStateOf<Order?>(null) }
 
     suspend fun loadMenu() { menu = runCatching { Api.get<List<MenuItem>>("/api/guest/menu") }.getOrDefault(menu ?: emptyList()) }
     suspend fun loadOrders() { runCatching { Api.get<Bill>("/api/guest/orders") }.onSuccess { bill = it } }
@@ -130,12 +132,7 @@ fun OrderTab(session: Session.Guest, info: com.hotelconcierge.app.data.GuestInfo
                 Spacer(Modifier.height(12.dp))
             }
             items(active, key = { "o${it.id}" }) { o ->
-                OrderTracker(o, onPay = onOpenBill) {
-                    scope.launch {
-                        runCatching { Api.send("POST", "/api/guest/orders/${o.id}/cancel") }.onFailure { toast(it.message ?: "Couldn't cancel") }
-                        loadOrders()
-                    }
-                }
+                OrderTracker(o, onPay = onOpenBill, onEdit = { editing = o }, onCancel = { cancelling = o })
                 Spacer(Modifier.height(10.dp))
             }
             item {
@@ -162,6 +159,21 @@ fun OrderTab(session: Session.Guest, info: com.hotelconcierge.app.data.GuestInfo
                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = Color.White)
             }
         }
+    }
+
+    cancelling?.let { o ->
+        com.hotelconcierge.app.ui.staff.ConfirmDialog("Cancel order #${o.id}?", "It will be taken off your room bill.", "Yes, cancel it", {
+            scope.launch {
+                runCatching { Api.send("POST", "/api/guest/orders/${o.id}/cancel") }.onFailure { toast(it.message ?: "Couldn't cancel") }
+                loadOrders()
+            }
+        }, { cancelling = null }, dismiss = "Keep it")
+    }
+    editing?.let { o ->
+        EditOrderSheet(
+            start = o, live = bill.orders.find { it.id == o.id }, path = "/api/guest/orders/${o.id}", menuPath = "/api/guest/menu",
+            onDismiss = { editing = null }, onSaved = { editing = null; toast("Order #${o.id} changed"); scope.launch { loadOrders() } },
+        )
     }
 
     if (checkout) {
@@ -260,16 +272,7 @@ private fun MenuRow(server: String, item: MenuItem, qty: Int, onQty: (Int) -> Un
 }
 
 @Composable
-private fun Stepper(qty: Int, onQty: (Int) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(HC.Green), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.Remove, "Remove one", tint = Color.White, modifier = Modifier.clickable { onQty(qty - 1) }.padding(8.dp).size(16.dp))
-        Text("$qty", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-        Icon(Icons.Outlined.Add, "Add one", tint = Color.White, modifier = Modifier.clickable { onQty(qty + 1) }.padding(8.dp).size(16.dp))
-    }
-}
-
-@Composable
-private fun OrderTracker(order: Order, onPay: () -> Unit, onCancel: () -> Unit) {
+private fun OrderTracker(order: Order, onPay: () -> Unit, onEdit: () -> Unit, onCancel: () -> Unit) {
     val step = ORDER_STEPS.indexOf(order.status)
     HcCard {
         Column(Modifier.padding(14.dp)) {
@@ -288,8 +291,19 @@ private fun OrderTracker(order: Order, onPay: () -> Unit, onCancel: () -> Unit) 
             }
             Row {
                 TextButton(onClick = onPay) { Text("Pay now", color = HC.Maroon) }
-                if (order.status == "placed") TextButton(onClick = onCancel) { Text("Cancel order", color = HC.Maroon) }
+                if (order.status == "placed" && !order.hasPayment) {
+                    TextButton(onClick = onEdit) { Text("Change order", color = HC.Maroon) }
+                    TextButton(onClick = onCancel) { Text("Cancel order", color = HC.Maroon) }
+                }
             }
+            Text(
+                when {
+                    order.status != "placed" -> "Accepted by the kitchen, so it can no longer be changed or cancelled."
+                    order.hasPayment -> "This order has a payment. To cancel it, please ask the front desk."
+                    else -> "You can change or cancel until the kitchen accepts it."
+                },
+                color = HC.Muted, style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

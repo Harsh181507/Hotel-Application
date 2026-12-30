@@ -539,6 +539,10 @@ CREATE TABLE IF NOT EXISTS hk_cleanings (
 );
 CREATE INDEX IF NOT EXISTS hk_cleanings_day ON hk_cleanings (hotel_id, finished_at);
 
+-- ---------- Changing an order before the kitchen accepts it ----------
+-- edits counts the changes, so nobody accepts or overwrites a version they have not seen.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS edits INT NOT NULL DEFAULT 0;
+
 -- ---------- Lock the tables against Supabase's public web API ----------
 -- Supabase serves every table in this schema over HTTP to anyone holding the
 -- project's public ("anon") key. Row-level security with no policies blocks

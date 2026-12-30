@@ -111,6 +111,8 @@ data class OrderLine(
     val name: String,
     val quantity: Int,
     @SerialName("unit_price_paise") val unitPricePaise: Int,
+    val line: Int = 0,
+    @SerialName("menu_item_id") val menuItemId: Int? = null,
 )
 
 @Serializable
@@ -127,6 +129,14 @@ data class Order(
     val items: List<OrderLine> = emptyList(),
     @SerialName("alert_level") val alertLevel: Int = 0,
     val why: String = "",
+    /** How often it was changed, so nobody accepts or overwrites a version they have not seen. */
+    val edits: Int = 0,
+    @SerialName("tax_pct") val taxPct: Double = 0.0,
+    @SerialName("has_payment") val hasPayment: Boolean = false,
+    // Only in "order:changed": what was changed, and by whom.
+    val change: String = "",
+    @SerialName("by_guest") val byGuest: Boolean = false,
+    @SerialName("by_staff_id") val byStaffId: Int? = null,
 )
 
 @Serializable

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Minus, Plus, ShoppingBag, Flame, ChevronRight, Receipt } from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Flame, ChevronRight, Lock, Receipt } from 'lucide-react';
 import { imageUrl } from '../lib/api.js';
 import { rupees } from '../lib/money.js';
 import { storage } from '../lib/session.js';
@@ -8,6 +8,7 @@ import { ORDER_STEPS, ORDER_STATUS } from '../lib/requestTypes.js';
 import { timeAgo } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
+import EditOrder from '../components/EditOrder.jsx';
 import QuickTexts from '../components/QuickTexts.jsx';
 
 // Veg / non-veg mark, as on Indian menus (green or red dot in a square).
@@ -140,7 +141,7 @@ export default function GuestMenu({ call, socket, room, info, active, onOpenBill
             setCart({});
             setCheckout(false);
             loadOrders();
-            toast('Order sent to the kitchen', 'success');
+            toast('Order sent to the kitchen. You can change it until they accept it.', 'success');
           }}
           onMenuChanged={loadMenu}
         />
@@ -151,6 +152,7 @@ export default function GuestMenu({ call, socket, room, info, active, onOpenBill
 }
 
 function OrderTracker({ order, call, onChange, onPay }) {
+  const [editing, setEditing] = useState(false);
   const step = ORDER_STEPS.indexOf(order.status);
   const cancel = async () => {
     if (!window.confirm(`Cancel order #${order.id}?`)) return;
@@ -179,8 +181,26 @@ function OrderTracker({ order, call, onChange, onPay }) {
       </div>
       <div className="order-tracker-actions">
         <button className="link-btn" onClick={onPay}>Pay now</button>
-        {order.status === 'placed' && <button className="link-btn" onClick={cancel}>Cancel order</button>}
+        {order.status === 'placed' && !order.has_payment && (
+          <>
+            <button className="link-btn" onClick={() => setEditing(true)}>Change order</button>
+            <button className="link-btn" onClick={cancel}>Cancel order</button>
+          </>
+        )}
       </div>
+      {order.status === 'placed'
+        ? <p className="order-locked">{order.has_payment ? 'This order has a payment. To cancel it, please ask the front desk.' : 'You can change or cancel until the kitchen accepts it.'}</p>
+        : <p className="order-locked"><Lock size={13} /> Accepted by the kitchen, so it can no longer be changed or cancelled.</p>}
+      {editing && (
+        <EditOrder
+          order={order}
+          call={call}
+          path={`/api/guest/orders/${order.id}`}
+          menuPath="/api/guest/menu"
+          onClose={() => setEditing(false)}
+          onSaved={() => { setEditing(false); onChange(); }}
+        />
+      )}
     </div>
   );
 }

@@ -18,7 +18,7 @@ export function lateReason(item, readerId = null) {
     const who = item.assigned_to && item.assigned_to === readerId ? 'You' : item.assigned_name ?? 'Someone';
     return `${who} accepted it, but it is not done`;
   }
-  return { placed: 'The kitchen has not started', preparing: 'Still being prepared', on_the_way: 'Not delivered yet' }[item.status] ?? 'Late';
+  return { placed: 'The kitchen has not accepted it', preparing: 'Still being prepared', on_the_way: 'Not delivered yet' }[item.status] ?? 'Late';
 }
 
 /** The front desk sees everything; a department sees its own work, and a colleague's only once it is urgent. */

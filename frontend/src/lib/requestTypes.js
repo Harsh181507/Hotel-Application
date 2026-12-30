@@ -47,7 +47,7 @@ export const isDeskRole = (role) => role === 'admin' || role === 'reception';
 
 export const ORDER_STATUS = {
   placed: { label: 'Order placed', short: 'New', tone: 'amber' },
-  preparing: { label: 'Being prepared', short: 'Preparing', tone: 'blue' },
+  preparing: { label: 'Accepted, being prepared', short: 'Accepted', tone: 'blue' },
   on_the_way: { label: 'On the way', short: 'On the way', tone: 'blue' },
   delivered: { label: 'Delivered', short: 'Delivered', tone: 'green' },
   cancelled: { label: 'Cancelled', short: 'Cancelled', tone: 'grey' },

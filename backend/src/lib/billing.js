@@ -47,6 +47,17 @@ export async function chargeHasPayment(db, where, value) {
   return Boolean(row);
 }
 
+/** A changed room-service order: new amount and text, at the GST rate it was ordered with. */
+export async function updateOrderCharge(db, orderId, { description, amountPaise }) {
+  const { rows: [old] } = await db.query('SELECT id, tax_pct FROM charges WHERE order_id = $1 AND voided_at IS NULL FOR UPDATE', [orderId]);
+  if (!old) return null;
+  const { rows: [charge] } = await db.query(
+    'UPDATE charges SET description = $2, amount_paise = $3, tax_paise = $4 WHERE id = $1 RETURNING *',
+    [old.id, description, amountPaise, taxOf(amountPaise, old.tax_pct)],
+  );
+  return charge;
+}
+
 /** Removes a room-service order, vehicle or pool/gym/spa booking from the bill (when it's cancelled). */
 export async function voidChargeFor(db, where, value) {
   await db.query(`UPDATE charges SET voided_at = now() WHERE ${where} = $1 AND voided_at IS NULL`, [value]);
@@ -216,7 +227,7 @@ export async function voidStaffCharge(hotelId, chargeId, staffId) {
   );
   if (!charge) throw notFound('Bill item not found');
   if (!STAFF_CHARGE_KINDS.includes(charge.kind)) {
-    throw new HttpError(409, 'Cancel the order or booking itself to remove it from the bill.');
+    throw new HttpError(409, 'Cancel the order or booking itself to remove it from the bill. If the kitchen has already accepted the order, give a discount instead.');
   }
   if (await chargeHasPayment({ query }, 'id', chargeId)) {
     throw new HttpError(409, 'This item already has a payment. Remove the payment first.');

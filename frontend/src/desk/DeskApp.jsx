@@ -220,6 +220,14 @@ function DeskShell({ session, logout }) {
       staffAlert(`New order · Room ${o.room_number}`, o.items.map((i) => `${i.quantity}× ${i.name}`).join(', '));
     },
     'order:updated': () => scheduleReload('orders', 'late'),
+    // Changed or cancelled before the kitchen accepted it. Whoever did it needs no alert.
+    'order:changed': (o) => {
+      if (o.by_staff_id === staff.id) return;
+      const title = `Order ${o.status === 'cancelled' ? 'cancelled' : 'changed'} · Room ${o.room_number}`;
+      const body = `#${o.id}: ${o.change}${o.by_guest ? ' (by the guest)' : ''}`;
+      staffAlert(title, body);
+      toast(`${title}. ${body}`);
+    },
     'order:escalated': (o) => {
       scheduleReload('orders', 'late');
       staffAlert(`${o.alert_level === 2 ? 'Urgent' : 'Late'} order · Room ${o.room_number}`, `Order #${o.id}. ${o.why}`);

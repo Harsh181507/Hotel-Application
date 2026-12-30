@@ -3,7 +3,7 @@
 // Sending messages goes through the REST API (POST .../messages) so it gets
 // validation, rate limiting and a saved copy. The socket only PUSHES events:
 //   message:new, messages:read, request:new, request:updated, request:escalated,
-//   order:new, order:updated, order:escalated, room:updated,
+//   order:new, order:updated, order:changed (staff: edited or cancelled before the kitchen accepted it), order:escalated, room:updated,
 //   hk:alert (rings a housekeeper or manager), hk:changed (Auto/Manual, or who is on duty),
 //   stay:updated, session:ended, typing
 // Department staff (housekeeping/kitchen/maintenance) only join their

@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlarmClock, ChefHat, Bike, CheckCircle2, XCircle, StickyNote } from 'lucide-react';
+import { AlarmClock, Bike, Check, CheckCircle2, Pencil, XCircle, StickyNote } from 'lucide-react';
 import { useSocketEvents } from '../lib/useSocket.js';
 import { rupees } from '../lib/money.js';
 import { ago } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
+import EditOrder from '../components/EditOrder.jsx';
 
 const COLUMNS = [
-  { status: 'placed', title: 'New', next: 'preparing', action: 'Start preparing', Icon: ChefHat },
+  { status: 'placed', title: 'New', next: 'preparing', action: 'Accept order', Icon: Check },
   { status: 'preparing', title: 'Preparing', next: 'on_the_way', action: 'Send to room', Icon: Bike },
   { status: 'on_the_way', title: 'On the way', next: 'delivered', action: 'Delivered', Icon: CheckCircle2 },
 ];
 
 // The kitchen screen: tickets move left to right. Works well on a tablet.
+// Until the kitchen accepts an order it can be changed or cancelled, here and by the guest; after that by nobody.
 export default function KitchenOrders({ call, socket }) {
   const [orders, setOrders] = useState(null);
+  const [editing, setEditing] = useState(null); // the order being changed
 
   const load = useCallback(() => {
     call('/api/staff/dining/orders?active=true').then(setOrders).catch(() => setOrders([]));
@@ -31,7 +34,7 @@ export default function KitchenOrders({ call, socket }) {
   const move = async (order, status) => {
     if (status === 'cancelled' && !window.confirm(`Cancel order #${order.id} for room ${order.room_number}?`)) return;
     try {
-      await call(`/api/staff/dining/orders/${order.id}`, { method: 'PATCH', body: { status } });
+      await call(`/api/staff/dining/orders/${order.id}`, { method: 'PATCH', body: { status, edits: order.edits } });
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -58,6 +61,7 @@ export default function KitchenOrders({ call, socket }) {
                     <span className="ticket-room">Room {o.room_number}</span>
                     <span className="ticket-meta">
                       {o.escalated_at && <span className="status status-red"><AlarmClock size={12} /> {o.alert_level === 2 ? 'Urgent' : 'Late'}</span>}
+                      {o.edits > 0 && <span className="status status-amber">Changed</span>}
                       #{o.id} · {ago(o.created_at)}
                     </span>
                   </header>
@@ -68,7 +72,12 @@ export default function KitchenOrders({ call, socket }) {
                   <footer>
                     <span className="muted small">{o.guest_name} · {rupees(o.total_paise)}</span>
                     <div className="ticket-actions">
-                      <button className="icon-btn danger" title="Cancel order" aria-label="Cancel order" onClick={() => move(o, 'cancelled')}><XCircle size={18} /></button>
+                      {o.status === 'placed' && (
+                        <>
+                          <button className="icon-btn danger" title="Cancel order" aria-label="Cancel order" onClick={() => move(o, 'cancelled')}><XCircle size={18} /></button>
+                          {!o.has_payment && <button className="icon-btn" title="Change order" aria-label="Change order" onClick={() => setEditing(o)}><Pencil size={17} /></button>}
+                        </>
+                      )}
                       <button className="btn btn-primary btn-sm" onClick={() => move(o, col.next)}><col.Icon size={14} /> {col.action}</button>
                     </div>
                   </footer>
@@ -89,6 +98,16 @@ export default function KitchenOrders({ call, socket }) {
             </div>
           ))}
         </details>
+      )}
+      {editing && (
+        <EditOrder
+          order={orders.find((o) => o.id === editing.id) ?? { ...editing, status: 'cancelled' }}
+          call={call}
+          path={`/api/staff/dining/orders/${editing.id}`}
+          menuPath="/api/staff/dining/items"
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load(); }}
+        />
       )}
     </div>
   );

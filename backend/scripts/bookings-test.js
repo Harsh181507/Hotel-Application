@@ -162,7 +162,12 @@ try {
   step('front desk confirms the UTR -> item "paid"; guest bill updates live');
 
   await fails(409, 'POST', `/api/guest/orders/${order.id}/cancel`, { token: guest }, /already paid/);
-  step('a paid order can\'t be cancelled by the guest');
+  const paid = (await ok('GET', '/api/guest/orders', { token: guest })).orders.find((o) => o.id === order.id);
+  assert.equal(paid.has_payment, true);
+  for (const [path, token] of [['/api/guest/orders', guest], ['/api/staff/dining/orders', admin]]) {
+    await fails(409, 'PUT', `${path}/${order.id}`, { token, body: { items: [{ id: a.id, quantity: 1 }] } }, /has a payment/);
+  }
+  step('a paid order can\'t be cancelled by the guest, and can\'t be changed');
 
   // Guest pays everything else; the front desk can't find it and rejects it.
   // Something is added while the guest is paying: it must not count as paid.

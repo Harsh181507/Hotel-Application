@@ -115,14 +115,20 @@ class OnDutyService : Service() {
                 late(q.alertLevel, "Room ${q.roomNumber}", "${requestKind(q.type).label}. $why", "request-${q.id}")
             }
             "request:updated" -> event.decode<ServiceRequest>()?.let { settled("request-${it.id}") }
-            "order:updated" -> event.decode<Order>()?.let { settled("order-${it.id}") }
+            // Changed but still not accepted: the late notification stays.
+            "order:updated" -> event.decode<Order>()?.let { if (it.status != "placed") settled("order-${it.id}") }
+            "order:changed" -> {
+                val o = event.decode<Order>() ?: return
+                if (o.byStaffId == session.id) return
+                alert("Order ${if (o.status == "cancelled") "cancelled" else "changed"} · Room ${o.roomNumber}", "#${o.id}: ${o.change}${if (o.byGuest) " (by the guest)" else ""}")
+            }
             "order:new" -> {
                 val o = event.decode<Order>() ?: return
                 alert("New order · Room ${o.roomNumber}", o.items.joinToString(", ") { "${it.quantity}× ${it.name}" })
             }
             "order:escalated" -> {
                 val o = event.decode<Order>() ?: return
-                late(o.alertLevel, "Room ${o.roomNumber}", "Order #${o.id}. ${o.why.ifBlank { "Not started yet" }}", "order-${o.id}")
+                late(o.alertLevel, "Room ${o.roomNumber}", "Order #${o.id}. ${o.why.ifBlank { "Not accepted yet" }}", "order-${o.id}")
             }
             "payment:submitted" -> {
                 val p = event.decode<com.hotelconcierge.app.data.PendingPayment>() ?: return

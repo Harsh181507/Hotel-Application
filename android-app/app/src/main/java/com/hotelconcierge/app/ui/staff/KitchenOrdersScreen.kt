@@ -16,10 +16,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessAlarm
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.SoupKitchen
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.TwoWheeler
 import androidx.compose.material3.Icon
@@ -47,6 +48,7 @@ import com.hotelconcierge.app.data.Api
 import com.hotelconcierge.app.data.Order
 import com.hotelconcierge.app.data.Session
 import com.hotelconcierge.app.data.jsonOf
+import com.hotelconcierge.app.ui.common.EditOrderSheet
 import com.hotelconcierge.app.ui.common.EmptyState
 import com.hotelconcierge.app.ui.common.HcCard
 import com.hotelconcierge.app.ui.common.Loading
@@ -62,13 +64,16 @@ import kotlinx.coroutines.launch
 private data class Stage(val status: String, val title: String, val next: String, val action: String, val icon: ImageVector)
 
 private val STAGES = listOf(
-    Stage("placed", "New", "preparing", "Start preparing", Icons.Outlined.SoupKitchen),
+    Stage("placed", "New", "preparing", "Accept order", Icons.Outlined.Check),
     Stage("preparing", "Preparing", "on_the_way", "Send to room", Icons.Outlined.TwoWheeler),
     Stage("on_the_way", "On the way", "delivered", "Delivered", Icons.Outlined.CheckCircle),
     Stage("delivered", "Delivered", "", "", Icons.Outlined.CheckCircle),
 )
 
-/** The kitchen screen: tickets move New → Preparing → On the way → Delivered. */
+/**
+ * The kitchen screen: tickets move New → Preparing → On the way → Delivered. Until the kitchen accepts
+ * an order it can be changed or cancelled, here and by the guest; after that by nobody.
+ */
 @Composable
 fun KitchenOrdersScreen(session: Session.Staff) {
     val scope = rememberCoroutineScope()
@@ -76,6 +81,7 @@ fun KitchenOrdersScreen(session: Session.Staff) {
     var orders by remember { mutableStateOf<List<Order>?>(null) }
     var stage by remember { mutableStateOf("placed") }
     var cancelling by remember { mutableStateOf<Order?>(null) }
+    var editing by remember { mutableStateOf<Order?>(null) }
     var tick by remember { mutableStateOf(0) }
 
     suspend fun load() { orders = runCatching { Api.get<List<Order>>("/api/staff/dining/orders?active=true") }.getOrDefault(orders ?: emptyList()) }
@@ -84,7 +90,7 @@ fun KitchenOrdersScreen(session: Session.Staff) {
     OnLive("order:new", "order:updated", "order:escalated") { load() }
 
     fun move(o: Order, status: String) = scope.launch {
-        runCatching { Api.send("PATCH", "/api/staff/dining/orders/${o.id}", jsonOf("status" to status)) }
+        runCatching { Api.send("PATCH", "/api/staff/dining/orders/${o.id}", jsonOf("status" to status, "edits" to o.edits)) }
             .onFailure { toast(it.message ?: "Failed") }
         load()
     }
@@ -101,8 +107,8 @@ fun KitchenOrdersScreen(session: Session.Staff) {
         }
         val current = STAGES.first { it.status == stage }
         val list = all.filter { it.status == stage }.sortedBy { it.id }
-        if (list.isEmpty()) return EmptyState(Icons.Outlined.Restaurant, "Nothing here right now.")
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (list.isEmpty()) EmptyState(Icons.Outlined.Restaurant, "Nothing here right now.")
+        else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(list, key = { it.id }) { o ->
                 val late = o.escalatedAt != null && o.status != "delivered"
                 HcCard(border = if (late) HC.Red else HC.Border) {
@@ -110,6 +116,7 @@ fun KitchenOrdersScreen(session: Session.Staff) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Room ${o.roomNumber}", fontFamily = FontFamily.Serif, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             if (late) StatusPill(if (o.alertLevel >= 2) "Urgent" else "Late", Tone.Red, Icons.Outlined.AccessAlarm)
+                            if (o.edits > 0) StatusPill("Changed", Tone.Amber)
                             Text("  #${o.id} · ${timeAgo(o.createdAt)}", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                         }
                         Spacer(Modifier.height(8.dp))
@@ -125,7 +132,10 @@ fun KitchenOrdersScreen(session: Session.Staff) {
                         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${o.guestName} · ${rupees(o.totalPaise)}", color = HC.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             if (current.next.isNotEmpty()) {
-                                IconButton(onClick = { cancelling = o }) { Icon(Icons.Outlined.Close, "Cancel order", tint = HC.Red) }
+                                if (o.status == "placed") {
+                                    IconButton(onClick = { cancelling = o }) { Icon(Icons.Outlined.Close, "Cancel order", tint = HC.Red) }
+                                    if (!o.hasPayment) IconButton(onClick = { editing = o }) { Icon(Icons.Outlined.Edit, "Change order", tint = HC.Muted) }
+                                }
                                 SmallButton(current.action, { move(o, current.next) }, current.icon, primary = true)
                             }
                         }
@@ -136,6 +146,12 @@ fun KitchenOrdersScreen(session: Session.Staff) {
     }
 
     cancelling?.let { o ->
-        ConfirmDialog("Cancel order #${o.id}?", "Room ${o.roomNumber} will be told the order was cancelled.", "Cancel order", { move(o, "cancelled") }, { cancelling = null })
+        ConfirmDialog("Cancel order #${o.id}?", "Room ${o.roomNumber} will be told the order was cancelled.", "Yes, cancel it", { move(o, "cancelled") }, { cancelling = null }, dismiss = "Keep it")
+    }
+    editing?.let { o ->
+        EditOrderSheet(
+            start = o, live = orders?.find { it.id == o.id }, path = "/api/staff/dining/orders/${o.id}", menuPath = "/api/staff/dining/items",
+            onDismiss = { editing = null }, onSaved = { editing = null; toast("Order #${o.id} changed"); scope.launch { load() } },
+        )
     }
 }

@@ -12,7 +12,7 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { record, recordWork } from '../lib/history.js';
 import { dishFinder, fetchPhoto, folderId, listPhotos } from '../lib/drivePhotos.js';
 import { rupees } from '../lib/billing.js';
-import { listOrders, ORDER_STATUSES, setOrderStatus } from '../lib/orders.js';
+import { editOrder, editOrderSchema, listOrders, ORDER_STATUSES, setOrderStatus } from '../lib/orders.js';
 
 const router = Router();
 router.use(requireStaff, userLimiter, requireRoles('admin', 'reception', 'kitchen'));
@@ -208,10 +208,16 @@ router.get('/orders', async (req, res) => {
   res.json(await listOrders(req.user.hotelId, { active: active === 'true' }));
 });
 
-// PATCH /api/staff/dining/orders/:id  { status }
+// PUT /api/staff/dining/orders/:id  { items: [{ line | id, quantity }], note, edits }  (only before the kitchen accepts it)
+router.put('/orders/:id', async (req, res) => {
+  const change = editOrderSchema.parse(req.body);
+  res.json(await editOrder(req.user.hotelId, id.parse(req.params.id), { ...change, staffId: req.user.id }));
+});
+
+// PATCH /api/staff/dining/orders/:id  { status, edits }
 router.patch('/orders/:id', async (req, res) => {
-  const { status } = z.object({ status: z.enum(ORDER_STATUSES) }).parse(req.body);
-  res.json(await setOrderStatus(req.user.hotelId, id.parse(req.params.id), status, { staffId: req.user.id }));
+  const { status, edits } = z.object({ status: z.enum(ORDER_STATUSES), edits: z.number().int().min(0).optional() }).parse(req.body);
+  res.json(await setOrderStatus(req.user.hotelId, id.parse(req.params.id), status, { staffId: req.user.id, edits }));
 });
 
 export default router;

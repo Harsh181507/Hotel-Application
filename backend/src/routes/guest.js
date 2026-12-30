@@ -7,7 +7,7 @@ import { broadcastMessage, listMessages, markRead, saveMessage } from '../lib/ch
 import { REQUEST_TYPES } from '../lib/requestTypes.js';
 import { createRequest } from '../lib/requests.js';
 import { handleGuestMessage } from '../lib/autopilot.js';
-import { placeOrder, setOrderStatus, stayBill } from '../lib/orders.js';
+import { editOrder, editOrderSchema, placeOrder, setOrderStatus, stayBill } from '../lib/orders.js';
 import { broadcastRoom } from '../lib/housekeeping.js';
 import { emitToStaff } from '../lib/realtime.js';
 import { getBill, guestPayment, paymentInfo } from '../lib/billing.js';
@@ -139,7 +139,13 @@ router.post('/orders', async (req, res) => {
   res.status(201).json(order);
 });
 
-// POST /api/guest/orders/:id/cancel  (only before the kitchen starts it)
+// PUT /api/guest/orders/:id  { items: [{ line | id, quantity }], note, edits }  (only before the kitchen accepts it)
+router.put('/orders/:id', async (req, res) => {
+  const change = editOrderSchema.parse(req.body);
+  res.json(await editOrder(req.user.hotelId, id.parse(req.params.id), { ...change, byGuestStayId: req.user.stayId }));
+});
+
+// POST /api/guest/orders/:id/cancel  (only before the kitchen accepts it)
 router.post('/orders/:id/cancel', async (req, res) => {
   const order = await setOrderStatus(req.user.hotelId, id.parse(req.params.id), 'cancelled', { byGuestStayId: req.user.stayId });
   res.json(order);

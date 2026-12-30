@@ -61,7 +61,7 @@ val DUTY = mapOf(
 val ORDER_STEPS = listOf("placed", "preparing", "on_the_way", "delivered")
 val ORDER_STATUS = mapOf(
     "placed" to ("New" to Tone.Amber),
-    "preparing" to ("Preparing" to Tone.Blue),
+    "preparing" to ("Accepted" to Tone.Blue),
     "on_the_way" to ("On the way" to Tone.Blue),
     "delivered" to ("Delivered" to Tone.Green),
     "cancelled" to ("Cancelled" to Tone.Grey),
