@@ -93,6 +93,7 @@ import com.hotelconcierge.app.ui.pct
 import com.hotelconcierge.app.ui.rangeLabel
 import com.hotelconcierge.app.ui.rupees
 import com.hotelconcierge.app.ui.staff.rememberToast
+import com.hotelconcierge.app.ui.common.QuickTexts
 import com.hotelconcierge.app.ui.theme.HC
 import com.hotelconcierge.app.ui.time12
 import com.hotelconcierge.app.ui.vehiclePrice
@@ -209,6 +210,7 @@ private fun TableBookingSection(info: GuestInfo) {
     Text("Greyed-out times are fully booked (or already past).", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
 
     time?.let { t ->
+        QuickTexts("table", note, { note = it }, 300, "Common requests")
         Field(note, { note = it.take(300) }, "Anything we should know? (optional)", placeholder = "e.g. birthday, high chair, window seat", singleLine = false)
         PrimaryButton("Book table for $people · ${dayChip(date, today)} ${time12(t)}", {
             scope.launch {

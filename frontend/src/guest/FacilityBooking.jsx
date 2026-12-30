@@ -4,6 +4,7 @@ import { rupees } from '../lib/money.js';
 import { useSocketEvents } from '../lib/useSocket.js';
 import { dayChip, dayLong, FACILITY_KIND, FACILITY_STATUS, rangeLabel, slotLabel, time12 } from '../lib/booking.js';
 import { toast } from '../lib/toast.js';
+import QuickTexts from '../components/QuickTexts.jsx';
 import { DayChips } from './GuestBook.jsx';
 
 const persons = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
@@ -130,6 +131,7 @@ export default function FacilityBooking({ call, socket, info, active, kind }) {
 
           {time && (
             <>
+              <QuickTexts kind={kind} value={note} onChange={setNote} maxLength={300} label="Common requests" />
               <textarea className="input" rows={2} maxLength={300} placeholder="Anything we should know? (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
               <button className="btn btn-primary btn-block btn-lg" disabled={busy} onClick={book}>
                 {busy ? <span className="spinner spinner-light" /> : `Book ${dayChip(date, today)} ${time12(time)} · ${f.pricePaise ? `${rupees(f.pricePaise * people)}${gst && ' + GST'}` : 'Free'}`}

@@ -8,6 +8,7 @@ import { ORDER_STEPS, ORDER_STATUS } from '../lib/requestTypes.js';
 import { timeAgo } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
+import QuickTexts from '../components/QuickTexts.jsx';
 
 // Veg / non-veg mark, as on Indian menus (green or red dot in a square).
 export const VegMark = ({ veg }) => (
@@ -219,6 +220,7 @@ function CheckoutSheet({ lines, total, taxPct, setQty, call, onClose, onPlaced, 
           </div>
         ))}
       </div>
+      <QuickTexts kind="food" value={note} onChange={setNote} maxLength={300} label="Common cooking instructions" />
       <textarea
         className="input"
         rows={2}

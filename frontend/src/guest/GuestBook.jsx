@@ -7,6 +7,7 @@ import {
   FACILITY_KIND, VEHICLE_DURATIONS, VEHICLE_STATUS, vehiclePrice,
 } from '../lib/booking.js';
 import { toast } from '../lib/toast.js';
+import QuickTexts from '../components/QuickTexts.jsx';
 import FacilityBooking from './FacilityBooking.jsx';
 
 const DAYS_SHOWN = 7;
@@ -143,6 +144,7 @@ function TableBooking({ call, socket, info, active }) {
 
       {time && (
         <>
+          <QuickTexts kind="table" value={note} onChange={setNote} maxLength={300} label="Common requests" />
           <textarea className="input" rows={2} maxLength={300} placeholder="Anything we should know? e.g. birthday, high chair, window seat"
             value={note} onChange={(e) => setNote(e.target.value)} />
           <button className="btn btn-primary btn-block btn-lg" disabled={busy} onClick={book}>

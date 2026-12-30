@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Star, ExternalLink, Heart } from 'lucide-react';
 import { api } from '../lib/api.js';
+import QuickTexts from '../components/QuickTexts.jsx';
 
 const WORDS = ['', 'Very poor', 'Poor', 'Okay', 'Good', 'Excellent'];
 
@@ -82,6 +83,7 @@ export default function Feedback() {
               ))}
             </div>
             <p className="star-word">{WORDS[shown] || ' '}</p>
+            {rating > 0 && rating < 4 && <QuickTexts kind="feedback" value={comment} onChange={setComment} maxLength={1000} label="Choose what went wrong" />}
             <label className="field">
               <span className="field-label">{rating && rating < 4 ? 'What could we have done better?' : 'Anything you would like to tell us? (optional)'}</span>
               <textarea className="input" rows={4} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} />

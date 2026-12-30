@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material3.AlertDialog
@@ -49,6 +51,7 @@ import com.hotelconcierge.app.ui.common.ChatPanel
 import com.hotelconcierge.app.ui.common.ErrorText
 import com.hotelconcierge.app.ui.common.Field
 import com.hotelconcierge.app.ui.common.HcChip
+import com.hotelconcierge.app.ui.common.QuickTexts
 import com.hotelconcierge.app.ui.theme.HC
 import kotlinx.coroutines.launch
 
@@ -108,8 +111,10 @@ fun GuestChatTab(onOpenMenu: () -> Unit) {
             icon = { Icon(kind.icon, null, tint = HC.Green) },
             title = { Text(kind.label) },
             text = {
-                Column {
-                    Field(details, { details = it.take(1000) }, "Details (optional)", placeholder = kind.hint, singleLine = false, minLines = 3)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    QuickTexts(kind.type, details, { details = it }, 1000, "Choose a common request")
+                    Spacer(Modifier.height(8.dp))
+                    Field(details, { details = it.take(1000) }, "Or type here (optional)", placeholder = kind.hint, singleLine = false, minLines = 3)
                     Spacer(Modifier.height(8.dp))
                     ErrorText(error)
                 }

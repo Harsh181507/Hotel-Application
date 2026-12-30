@@ -68,6 +68,7 @@ import com.hotelconcierge.app.ui.rangeLabel
 import com.hotelconcierge.app.ui.rupees
 import com.hotelconcierge.app.ui.slotLabel
 import com.hotelconcierge.app.ui.staff.rememberToast
+import com.hotelconcierge.app.ui.common.QuickTexts
 import com.hotelconcierge.app.ui.theme.HC
 import com.hotelconcierge.app.ui.time12
 import kotlinx.coroutines.launch
@@ -187,6 +188,7 @@ internal fun FacilityBookingSection(info: GuestInfo, kind: String) {
 
         time?.let { t ->
             val price = f.pricePaise * people
+            QuickTexts(kind, note, { note = it }, 300, "Common requests")
             Field(note, { note = it.take(300) }, "Anything we should know? (optional)", singleLine = false)
             PrimaryButton(
                 "Book ${dayChip(date, today)} ${time12(t)} · ${if (price > 0) rupees(price) + (if (gst.isNotEmpty()) " + GST" else "") else "Free"}",

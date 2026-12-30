@@ -73,6 +73,7 @@ import com.hotelconcierge.app.ui.common.PrimaryButton
 import com.hotelconcierge.app.ui.common.StatusPill
 import com.hotelconcierge.app.ui.common.VegMark
 import com.hotelconcierge.app.ui.rupees
+import com.hotelconcierge.app.ui.common.QuickTexts
 import com.hotelconcierge.app.ui.theme.HC
 import com.hotelconcierge.app.ui.timeAgo
 import kotlinx.coroutines.launch
@@ -180,6 +181,8 @@ fun OrderTab(session: Session.Guest, info: com.hotelconcierge.app.data.GuestInfo
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+                QuickTexts("food", note, { note = it }, 300, "Common cooking instructions")
+                Spacer(Modifier.height(8.dp))
                 Field(note, { note = it.take(300) }, "Any instructions?", placeholder = "e.g. less spicy, no onion", singleLine = false)
                 val tax = Math.round(total * foodTax / 100).toInt()
                 if (tax > 0) {

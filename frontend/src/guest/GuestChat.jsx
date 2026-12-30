@@ -5,6 +5,7 @@ import { REQUEST_TYPES } from '../lib/requestTypes.js';
 import { toast } from '../lib/toast.js';
 import ChatView from '../components/ChatView.jsx';
 import Modal from '../components/Modal.jsx';
+import QuickTexts from '../components/QuickTexts.jsx';
 
 export default function GuestChat({ call, socket, connected, active, onOpenMenu }) {
   const chat = useChat({
@@ -99,12 +100,13 @@ function RequestSheet({ type, call, onClose, onSent }) {
     <Modal title={type.label} onClose={onClose}>
       <form onSubmit={submit} className="stack">
         <div className="request-icon"><type.Icon size={28} /></div>
+        <QuickTexts kind={type.type} value={details} onChange={setDetails} maxLength={1000} label="Choose a common request" />
         <textarea
           className="input"
           rows={4}
           maxLength={1000}
-          autoFocus
-          placeholder={type.hint}
+          aria-label="Details"
+          placeholder={`Or type here, ${type.hint.replace(/^Tell/, 'tell')}`}
           value={details}
           onChange={(e) => setDetails(e.target.value)}
         />
