@@ -255,7 +255,7 @@ try {
   const keep = (k, token = admin) => must('PUT', '/api/staff/history/keep', token, { keep: k });
   const left = async (id) => (await pool.query('SELECT 1 FROM stays WHERE id = $1', [id])).rowCount === 1;
   const n = async (table, id) => (await pool.query(`SELECT count(*)::int AS n FROM ${table} WHERE stay_id = $1`, [id])).rows[0].n;
-  assert.equal((await must('GET', '/api/staff/history/keep', admin)).keep, '1', 'one month at first');
+  assert.equal((await must('GET', '/api/staff/history/keep', admin)).keep, '7d', '7 days at first');
   await refused(403, 'GET', '/api/staff/history/keep', ravi);
   await refused(403, 'GET', '/api/staff/history/sales', ravi);
   await refused(400, 'PUT', '/api/staff/history/keep', admin, { keep: '2' });

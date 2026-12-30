@@ -544,8 +544,11 @@ CREATE INDEX IF NOT EXISTS hk_cleanings_day ON hk_cleanings (hotel_id, finished_
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS edits INT NOT NULL DEFAULT 0;
 
 -- ---------- Old records (see jobs/cleanup.js) ----------
--- How long finished stays are kept once they are in the hotel's own Google Sheet: '' = always, 7d, or 1, 3 or 6 months.
-ALTER TABLE hotels ADD COLUMN IF NOT EXISTS keep_records TEXT NOT NULL DEFAULT '1';
+-- How long finished stays are kept once they are in the hotel's own Google Sheet: 7 days for every hotel.
+-- It was a choice at first (1 month to begin with), so the older choices are set to 7 days here.
+ALTER TABLE hotels ADD COLUMN IF NOT EXISTS keep_records TEXT NOT NULL DEFAULT '7d';
+ALTER TABLE hotels ALTER COLUMN keep_records SET DEFAULT '7d';
+UPDATE hotels SET keep_records = '7d' WHERE keep_records <> '7d';
 CREATE INDEX IF NOT EXISTS requests_stay ON requests (stay_id);
 -- This history line is in the "Work history" tab of the hotel's sheet.
 ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS in_sheet BOOLEAN NOT NULL DEFAULT false;

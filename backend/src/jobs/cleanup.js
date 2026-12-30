@@ -2,8 +2,8 @@
 //  tidy():     always on. What is only useful during a stay: order notes and routine history lines
 //              (24 hours after check-out), finished requests and cleaning records (7 days), unused photos.
 //              History lines go only after they are in the "Work history" tab of the hotel's sheet.
-//  cleanUp():  finished stays older than the hotel's "Old records" time (hotels.keep_records, 1 month at
-//              first), with everything in them. Only stays that are found in the hotel's own Google Sheet
+//  cleanUp():  finished stays older than hotels.keep_records (7 days for every hotel; Settings has no choice
+//              for it), with everything in them. Only stays that are found in the hotel's own Google Sheet
 //              at that moment, with the same bill, and with nothing left to pay.
 import { query, transaction } from '../db/pool.js';
 import { BILL_TOTALS } from '../lib/billing-sql.js';

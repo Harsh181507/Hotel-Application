@@ -30,7 +30,7 @@ router.use((_req, _res, next) => {
 
 // POST /api/owner/login  { password }
 router.post('/login', ownerLoginLimiter, (req, res) => {
-  const { password } = z.object({ password: z.string().max(200) }).parse(req.body);
+  const { password } = z.object({ password: z.string().trim().max(200) }).parse(req.body);
   if (!crypto.timingSafeEqual(sha256(password), sha256(config.ownerPassword))) {
     throw new HttpError(401, 'Wrong owner password');
   }

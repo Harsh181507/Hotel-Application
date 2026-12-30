@@ -117,8 +117,8 @@ above; `GOOGLE_SHEET_ID` is not needed for it. In the sheet: Share, keep it
 "Restricted", add the e-mail shown in Settings as Editor, then paste the link.
 A sheet that anyone with the link can open is refused.
 
-**Old records.** Finished stays are deleted from the database 1 month after
-check-out (Settings, Old records: 7 days, 1, 3, 6 months or never), with their
+**Old records.** Finished stays are deleted from the database 7 days after
+check-out, for every hotel (Settings, Old records shows it), with their
 orders, bookings, bill, payments and rating. This happens only when the hotel's
 own sheet is connected and has the same stay with the same bill at that moment.
 Current guests and unpaid bills are never deleted. Hotels must not delete the

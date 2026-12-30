@@ -34,7 +34,8 @@ export const config = {
   redisUrl: process.env.REDIS_URL || '',
   // Password of Signmozo's owner page (/owner). Only you know it; hotels never
   // get it. The owner page stays switched off until this is set (12+ characters).
-  ownerPassword: process.env.OWNER_PASSWORD || '',
+  // A space or an empty line pasted along with it in Render is not part of the password.
+  ownerPassword: (process.env.OWNER_PASSWORD || '').trim(),
 };
 
 if (config.isProd && config.jwtSecret.length < 32) {

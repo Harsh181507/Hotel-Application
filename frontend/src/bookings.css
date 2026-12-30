@@ -153,7 +153,6 @@
 .sheet-steps { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
 .sheet-steps li { margin-bottom: 6px; }
 .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.keep-chips { flex-wrap: wrap; }
 .sales-month { width: auto; }
 .sales-total { font-size: 32px; font-weight: 700; }
 .sales-bars { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--border); }
