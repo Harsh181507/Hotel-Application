@@ -179,6 +179,13 @@ router.get('/drive/:photo', desk, async (req, res) => {
   res.set('Cache-Control', 'private, max-age=600').json({ dataUrl: `data:${mime};base64,${data.toString('base64')}` });
 });
 
+// POST /api/staff/dining/images/drive  { photo }  -> { id }, a copy to put on a dish that is being edited
+router.post('/images/drive', desk, async (req, res) => {
+  const { mime, data } = await fetchPhoto(z.object({ photo: photoId }).parse(req.body).photo);
+  const { rows: [img] } = await query('INSERT INTO images (hotel_id, mime, data) VALUES ($1, $2, $3) RETURNING id', [req.user.hotelId, mime, data]);
+  res.status(201).json({ id: img.id, url: `/api/images/${img.id}` });
+});
+
 // POST /api/staff/dining/items/:id/drive  { photo }  -> gives the dish this photo
 router.post('/items/:id/drive', desk, async (req, res) => {
   const itemId = id.parse(req.params.id);

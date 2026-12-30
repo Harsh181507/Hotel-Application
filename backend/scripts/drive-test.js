@@ -131,10 +131,21 @@ try {
   assert.equal(strayRequests, 0, 'only Google addresses are followed');
   await refused(400, ...give(jamun.id, '../../etc/passwd'));
   assert.equal((await must('GET', `${D}/items`, admin)).find((i) => i.id === jamun.id).image_id, null);
+  for (const x of ['b', 'g', 'h']) await refused(502, 'POST', `${D}/images/drive`, admin, { photo: pid(x) });
+  await refused(400, 'POST', `${D}/images/drive`, admin, { photo: '../../etc/passwd' });
+  assert.equal(strayRequests, 0);
   ok('another website, a file that is not a photo and a huge file are refused');
 
+  // Edit item: a photo is chosen first and saved with the dish.
+  const copy = await must('POST', `${D}/images/drive`, admin, { photo: pid('c') });
+  assert.deepEqual(await picture(copy.id), jpg(pid('c')));
+  const roti = await must('POST', `${D}/items`, admin, { category: 'Main', name: 'Roti', price_paise: 2000, image_id: copy.id });
+  assert.equal(roti.image_id, copy.id);
+  assert.equal((await call('POST', `${D}/items`, other, { category: 'Main', name: 'Roti', price_paise: 2000, image_id: copy.id })).status >= 400, true);
+  ok('a new or edited dish can take a photo from Drive; another hotel cannot use that copy');
+
   await refused(404, 'POST', `${D}/items/${dal.id}/drive`, other, { photo: pid('a') });
-  for (const [m, p, b] of [['GET', `${D}/drive`], ['POST', `${D}/drive`, { link: folder('menu-') }], ['GET', `${D}/drive/${pid('a')}`], ['POST', `${D}/items/${dal.id}/drive`, { photo: pid('a') }]]) {
+  for (const [m, p, b] of [['GET', `${D}/drive`], ['POST', `${D}/drive`, { link: folder('menu-') }], ['GET', `${D}/drive/${pid('a')}`], ['POST', `${D}/images/drive`, { photo: pid('a') }], ['POST', `${D}/items/${dal.id}/drive`, { photo: pid('a') }]]) {
     await refused(403, m, p, kitchen, b);
     await refused(401, m, p, null, b);
   }

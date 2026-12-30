@@ -124,7 +124,7 @@ export default function DrivePhotos({ items, call, onClose, onSaved }) {
 }
 
 /** Loaded only when it scrolls into view: a folder can hold a hundred photos. */
-function Preview({ id, call }) {
+export function Preview({ id, call }) {
   const ref = useRef(null);
   const [src, setSrc] = useState(null); // null = not yet, '' = failed
   useEffect(() => {

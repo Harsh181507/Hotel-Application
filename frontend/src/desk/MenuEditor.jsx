@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, Pencil, Trash2, ImagePlus, ImageDown, Flame, Sparkles } from 'lucide-react';
+import { Plus, Pencil, Trash2, ImagePlus, ImageDown, ChevronDown, Flame, Sparkles } from 'lucide-react';
 import { imageUrl } from '../lib/api.js';
 import { rupees } from '../lib/money.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
 import Field from '../components/Field.jsx';
 import DrivePhotos from './DrivePhotos.jsx';
+import DrivePicker from './DrivePicker.jsx';
 import { VegMark } from '../guest/GuestMenu.jsx';
 
 // Shrinks a photo in the browser before upload. Menu photos show at about
@@ -35,6 +36,7 @@ export default function MenuEditor({ call, role }) {
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null);
   const [drive, setDrive] = useState(false);
+  const [folder, setFolder] = useState(null); // the photos in the Drive folder, read once for all dishes
 
   const load = useCallback(() => call('/api/staff/dining/items').then(setItems).catch(() => setItems([])), [call]);
   useEffect(() => { load(); }, [load]);
@@ -116,15 +118,15 @@ export default function MenuEditor({ call, role }) {
         </section>
       ))}
 
-      {drive && <DrivePhotos items={items} call={call} onClose={() => setDrive(false)} onSaved={load} />}
+      {drive && <DrivePhotos items={items} call={call} onClose={() => { setDrive(false); setFolder(null); }} onSaved={load} />}
       {editing && (
-        <ItemForm item={editing} categories={categories} call={call} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
+        <ItemForm key={editing.id ?? 'new'} item={editing} categories={categories} call={call} folder={folder} setFolder={setFolder} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
       )}
     </div>
   );
 }
 
-function ItemForm({ item, categories, call, onClose, onSaved }) {
+function ItemForm({ item, categories, call, folder, setFolder, onClose, onSaved }) {
   const [form, setForm] = useState({
     category: item.category || categories[0] || 'Food',
     name: item.name || '',
@@ -137,6 +139,7 @@ function ItemForm({ item, categories, call, onClose, onSaved }) {
     sort_order: item.sort_order ?? 0,
   });
   const [uploading, setUploading] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
   const fileRef = useRef(null);
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
@@ -149,6 +152,20 @@ function ItemForm({ item, categories, call, onClose, onSaved }) {
       const dataUrl = await shrinkImage(file);
       const img = await call('/api/staff/dining/images', { method: 'POST', body: { dataUrl } });
       set('image_id', img.id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const fromDrive = async (photo) => {
+    setUploading(true);
+    setError('');
+    try {
+      const img = await call('/api/staff/dining/images/drive', { method: 'POST', body: { photo } });
+      set('image_id', img.id);
+      setPicking(false);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -177,13 +194,15 @@ function ItemForm({ item, categories, call, onClose, onSaved }) {
         <div className="photo-picker">
           {form.image_id ? <img src={imageUrl(form.image_id)} alt="" /> : <div className="menu-row-noimg big"><ImagePlus size={26} /></div>}
           <div>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
-              {uploading ? <span className="spinner" /> : <><ImagePlus size={14} /> {form.image_id ? 'Change photo' : 'Add photo'}</>}
+            <button type="button" className="btn btn-secondary btn-sm" aria-expanded={picking} onClick={() => setPicking(!picking)} disabled={uploading}>
+              {uploading ? <span className="spinner" /> : <><ImageDown size={14} /> {form.image_id ? 'Change photo' : 'Choose photo from Drive'} <ChevronDown size={14} className={picking ? 'turned' : ''} /></>}
             </button>
-            {form.image_id && <button type="button" className="link-btn" onClick={() => set('image_id', null)}>Remove</button>}
+            <button type="button" className="link-btn" onClick={() => fileRef.current?.click()} disabled={uploading}>Upload from this device</button>
+            {form.image_id && <button type="button" className="link-btn" onClick={() => set('image_id', null)} disabled={uploading}>Remove photo</button>}
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => upload(e.target.files?.[0])} />
           </div>
         </div>
+        {picking && <DrivePicker name={form.name} itemId={item.id} call={call} folder={folder} setFolder={setFolder} busy={uploading} onPick={fromDrive} />}
         <Field label="Name"><input className="input" value={form.name} onChange={(e) => set('name', e.target.value)} required maxLength={100} /></Field>
         <div className="row-2">
           <Field label="Price (₹)">
