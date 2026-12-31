@@ -136,10 +136,10 @@ export default function Settings({ call }) {
       </section>
 
       <section className="settings-card">
-        <h2>Guest feedback</h2>
+        <h2>Google rating</h2>
         <Field
-          label="Review link (optional)"
-          hint="Guests who give 4 or 5 stars after checkout are invited to post a review here. In Google: search your hotel, open Reviews, Write a review, and copy the link. Low ratings stay private and alert the front desk."
+          label="Google review link"
+          hint="After check-out every guest gets a popup asking them to rate you on Google, and the front desk gets a QR code to show. To find the link: open your Google Business Profile, press “Ask for reviews” and copy it. Leave it empty for no popup."
         >
           <input className="input" type="url" placeholder="https://g.page/r/..." value={s.review_url || ''} onChange={(e) => set('review_url', e.target.value)} />
         </Field>

@@ -17,7 +17,7 @@ export default function Rooms({ call, socket, isAdmin }) {
   const [qrRoom, setQrRoom] = useState(null);
   const [adding, setAdding] = useState(false);
   const [plan, setPlan] = useState(null);
-  const [feedback, setFeedback] = useState(null);
+  const [askRating, setAskRating] = useState(null);
 
   const load = useCallback(() => {
     call('/api/staff/rooms').then(setRooms).catch(() => setRooms([]));
@@ -51,7 +51,7 @@ export default function Rooms({ call, socket, isAdmin }) {
     try {
       const res = await call(`/api/staff/stays/${room.stay.id}/checkout`, { method: 'POST' });
       toast(`Room ${room.number} checked out. The final bill stays in Bills for printing.`, 'success');
-      if (res.feedbackPath) setFeedback({ link: window.location.origin + res.feedbackPath, guestName: room.stay.guestName, number: room.number });
+      if (res.reviewUrl) setAskRating({ link: res.reviewUrl, guestName: room.stay.guestName });
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -144,7 +144,7 @@ export default function Rooms({ call, socket, isAdmin }) {
         />
       )}
       {qrRoom && <QrModal room={qrRoom} onClose={() => setQrRoom(null)} />}
-      {feedback && <FeedbackModal info={feedback} onClose={() => setFeedback(null)} />}
+      {askRating && <RatingModal info={askRating} onClose={() => setAskRating(null)} />}
       {adding && <AddRoomModal call={call} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </div>
   );
@@ -307,9 +307,9 @@ function AddRoomModal({ call, onClose, onDone }) {
   );
 }
 
-// Right after checkout: the guest scans this at the desk (or gets the link on
-// WhatsApp) and rates the stay. Their phone shows the same form if the app was open.
-function FeedbackModal({ info, onClose }) {
+// Right after checkout: the guest scans this at the desk (or gets the link on WhatsApp) and
+// rates the hotel on Google. Their own phone shows the same popup if they used the app.
+function RatingModal({ info, onClose }) {
   const [image, setImage] = useState('');
   useEffect(() => {
     qrImage(info.link, { width: 520, margin: 1, color: { dark: '#1f1a16', light: '#ffffff' } }).then(setImage).catch(() => {});
@@ -318,13 +318,13 @@ function FeedbackModal({ info, onClose }) {
     try { await navigator.clipboard.writeText(info.link); toast('Link copied. Send it to the guest on WhatsApp or SMS.'); } catch { toast('Could not copy'); }
   };
   return (
-    <Modal title={`Ask ${info.guestName.split(' ')[0]} for feedback`} onClose={onClose}>
-      <p className="muted small">Ask the guest to scan this with their phone camera and rate the stay. It takes 30 seconds.</p>
-      <div className="qr-box">{image ? <img src={image} alt="Feedback QR code" /> : <span className="spinner" />}</div>
+    <Modal title={`Ask ${info.guestName.split(' ')[0]} for a Google rating`} onClose={onClose}>
+      <p className="muted small">Ask the guest to scan this with their phone camera. It opens your Google review page.</p>
+      <div className="qr-box">{image ? <img src={image} alt="Google review QR code" /> : <span className="spinner" />}</div>
       <div className="row">
         <button className="btn btn-secondary" onClick={copy}><Copy size={16} /> Copy link</button>
       </div>
-      <p className="muted small">The link works for 14 days. Answers appear in Feedback.</p>
+      <p className="muted small">The guest’s own phone also shows a popup asking for a Google rating.</p>
       <button className="btn btn-primary btn-block" onClick={onClose}>Done</button>
     </Modal>
   );

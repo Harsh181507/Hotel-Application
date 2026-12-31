@@ -24,10 +24,6 @@ export const QUICK_TEXTS = {
   pool: ['Towels needed', 'Coming with children', 'Not a swimmer'],
   gym: ['Need a trainer', 'First time at a gym', 'Towels needed'],
   spa: ['Female therapist please', 'Male therapist please', 'Light pressure', 'Strong pressure', 'Back or neck pain'],
-  feedback: [
-    'Room was not clean', 'Washroom was not clean', 'Service was slow', 'Food was not good', 'AC or hot water problem',
-    'Wi-Fi was slow', 'Too much noise', 'Staff behaviour', 'Check-in took too long',
-  ],
 };
 
 // The text box is the only place the choice is kept: a line is ticked when the box contains it

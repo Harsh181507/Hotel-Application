@@ -2,7 +2,13 @@ package com.hotelconcierge.app.ui.guest
 
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
+import android.content.Context
 import android.content.Intent
+import com.hotelconcierge.app.data.jsonOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,6 +65,29 @@ fun guestLogout(message: String? = null) {
     SessionStore.clear(message)
 }
 
+private val afterCheckout = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+private var shownThankYou = ""
+
+/** Checked out: a web page on the hotel's server says thank you and asks for a Google rating. */
+private fun openThankYou(context: Context, session: Session.Guest, token: String) {
+    if (token == shownThankYou) return
+    shownThankYou = token
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("${session.server.trimEnd('/')}/feedback/$token")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+/** The app was closed during checkout: show the page now. Not tied to the screen, which goes away with the login. */
+private fun thankIfCheckedOut(context: Context, session: Session.Guest) = afterCheckout.launch {
+    runCatching {
+        Api.json.decodeFromString<SessionEnded>(
+            Api.call("POST", "/api/feedback/ended", jsonOf("session" to session.token), server = session.server, auth = false),
+        )
+    }.getOrNull()?.feedback?.let { openThankYou(context, session, it) }
+}
+
 @Composable
 fun GuestHome(session: Session.Guest) {
     var tab by rememberSaveable { mutableStateOf("answers") }
@@ -70,20 +99,13 @@ fun GuestHome(session: Session.Guest) {
     LaunchedEffect(session.token) { info = runCatching { Api.get<GuestInfo>("/api/guest/info") }.getOrNull() }
 
     LaunchedEffect(session.token) {
+        thankIfCheckedOut(context, session)
         Live.connect(session)
         Live.events.collect { e ->
             when (e.name) {
                 "session:ended" -> {
                     val ended = e.decode<SessionEnded>()
-                    // Checked out: open the feedback form (a web page on the hotel's server).
-                    ended?.feedback?.let { token ->
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("${session.server.trimEnd('/')}/feedback/$token"))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    }
+                    ended?.feedback?.let { openThankYou(context, session, it) }
                     guestLogout(ENDED[ended?.reason] ?: "Your session has ended.")
                 }
                 "auth_failed" -> guestLogout(

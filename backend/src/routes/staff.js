@@ -227,13 +227,14 @@ router.post('/stays/:id/checkout', desk, async (req, res) => {
   );
   updated.room_number = stay.room_number;
   await recordStay(req, stay.id, 'Checked out');
-  // The guest's open app switches to the feedback form instead of just logging out.
+  // The guest's open app switches to the thank-you page, which asks for a Google rating.
   const feedbackToken = await createFeedbackForm({ query }, req.user.hotelId, stay.id);
   endGuestSessions(stay.id, 'checked_out', { feedback: feedbackToken });
   await query('UPDATE rooms SET dnd = false WHERE id = $1', [stay.room_id]);
   await markRoomDirty(req.user.hotelId, stay.room_id, { priority: true, note: 'Check-out cleaning' });
   emitToStaff(req.user.hotelId, 'stay:updated', publicStay(updated));
-  res.json({ ...publicStay(updated), feedbackPath: `/feedback/${feedbackToken}` });
+  const { rows: [{ review_url: reviewUrl }] } = await query('SELECT review_url FROM hotels WHERE id = $1', [req.user.hotelId]);
+  res.json({ ...publicStay(updated), feedbackPath: `/feedback/${feedbackToken}`, reviewUrl: reviewUrl || null });
 });
 
 // ---------- Chat (front desk) ----------
@@ -415,7 +416,7 @@ const SETTING_LABELS = {
   escalate_after_minutes: 'Late if not accepted (minutes)', finish_after_minutes: 'Late if not finished (minutes)', require_inspection: 'Rooms are checked after cleaning', hk_show_name: 'Guests see the housekeeper\'s name',
   payment_qr_image_id: 'QR picture', upi_id: 'UPI ID', payee_name: 'Name on UPI', gstin: 'GSTIN',
   tax_food_pct: 'GST on food', tax_vehicle_pct: 'GST on vehicles', tax_other_pct: 'GST on other items',
-  restaurant_open: 'Restaurant opens', restaurant_close: 'Restaurant closes', table_booking_minutes: 'Table booking (minutes)', review_url: 'Review link',
+  restaurant_open: 'Restaurant opens', restaurant_close: 'Restaurant closes', table_booking_minutes: 'Table booking (minutes)', review_url: 'Google review link',
 };
 const settingText = (key, v) => (key === 'payment_qr_image_id' ? (v ? 'added' : 'none') : v === true ? 'yes' : v === false ? 'no' : v === '' || v == null ? 'none' : String(v));
 
@@ -445,8 +446,8 @@ const settingsSchema = z.object({
   restaurant_open: hhmm,
   restaurant_close: hhmm,
   table_booking_minutes: z.number().int().min(30).max(300),
-  // Where happy guests are sent to post a review (e.g. the hotel's Google review link).
-  review_url: z.string().trim().max(500).regex(/^$|^https:\/\/\S+$/, 'paste the full link, starting with https://'),
+  // The hotel's Google review link: guests are asked to rate the hotel there after checkout.
+  review_url: z.string().trim().max(500).regex(/^$|^https:\/\/\S+$/, 'paste the full Google review link, starting with https://'),
 }).partial();
 
 router.put('/settings', requireAdmin, async (req, res) => {

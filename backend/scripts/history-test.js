@@ -299,8 +299,9 @@ try {
   assert.deepEqual(await picsLeft(), pics.slice(1), 'the dish photo, the payment QR and a new picture stay');
   ok('always on: notes go after 24 hours, requests after 7 days, unused photos too; without a sheet no history is deleted');
 
-  // The rating is not written to the sheet; its history line must not hold anything up.
-  await must('POST', `/api/feedback/${(await pool.query('SELECT token FROM feedback WHERE stay_id = $1', [old])).rows[0].token}`, null, { rating: 5, comment: 'Lovely' });
+  // Ratings given in the app before guests were sent to Google are not in the sheet; their history line must not hold anything up.
+  await pool.query(`UPDATE feedback SET rating = 5, comment = 'Lovely', submitted_at = now() WHERE stay_id = $1`, [old]);
+  await pool.query(`INSERT INTO activity_log (hotel_id, stay_id, by_guest, action, detail) SELECT hotel_id, id, true, 'Feedback: 5 of 5 stars', 'Lovely' FROM stays WHERE id = $1`, [old]);
   const before2 = Object.fromEntries(await Promise.all([old, recent].map(async (id) => [id, await must('GET', `/api/staff/history/stay-${id}`, admin)])));
   assert.match(JSON.stringify(before2[old]), /Feedback: 5 of 5/);
   sheets.set(D, [head.slice(0, 15)]); // a sheet from before there was a column for the references

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, CalendarPlus, MessagesSquare, LogOut, QrCode, Receipt, UtensilsCrossed } from 'lucide-react';
-import { createClient } from '../lib/api.js';
+import { api, createClient } from '../lib/api.js';
 import { useSession } from '../lib/session.js';
 import { useSocket, useSocketEvents } from '../lib/useSocket.js';
 import GuestLogin from './GuestLogin.jsx';
@@ -41,7 +41,12 @@ function GuestHome({ session, room, logout }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState('answers');
   const [unread, setUnread] = useState(0);
-  const expire = useCallback((msg) => logout(msg || 'Your session has ended. Please log in again.'), [logout]);
+  // The login ended while this phone was off or locked. If that was the checkout, show the thank-you page.
+  const expire = useCallback(async (msg) => {
+    const page = await api('/api/feedback/ended', { method: 'POST', body: { session: session.token } }).catch(() => null);
+    logout(msg || 'Your session has ended. Please log in again.');
+    if (page?.feedback) navigate(`/feedback/${page.feedback}`, { replace: true });
+  }, [logout, navigate, session.token]);
   const call = useMemo(() => createClient(session.token, expire), [session.token, expire]);
   const { socket, connected } = useSocket(session.token, expire);
   // Taxes, how to pay, restaurant hours and the hotel's date/time (for bookings).
@@ -51,7 +56,7 @@ function GuestHome({ session, room, logout }) {
   useSocketEvents(socket, {
     'session:ended': ({ reason, feedback }) => {
       logout(ENDED[reason] || 'Your session has ended.');
-      // Checked out: ask how the stay was.
+      // Checked out: thank you, and please rate us on Google.
       if (feedback) navigate(`/feedback/${feedback}`, { replace: true });
     },
     'message:new': (m) => { if (m.sender !== 'guest' && tab !== 'chat') setUnread((n) => n + 1); },

@@ -65,3 +65,16 @@ export async function authenticate(token) {
 
   throw new HttpError(401, 'Invalid session');
 }
+
+// The stay of a guest login that ended because the guest checked out, else null.
+export async function checkedOutStayId(token) {
+  let payload;
+  try {
+    payload = jwt.verify(token, config.jwtSecret);
+  } catch {
+    return null;
+  }
+  if (payload.typ !== 'guest') return null;
+  const { rows: [stay] } = await query('SELECT id FROM stays WHERE id = $1 AND NOT active AND token_version = $2 + 1', [payload.stay, payload.v]);
+  return stay?.id ?? null;
+}

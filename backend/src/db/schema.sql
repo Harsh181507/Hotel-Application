@@ -376,9 +376,9 @@ ALTER TABLE stays ADD COLUMN IF NOT EXISTS chat_deleted_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS stays_backup_pending ON stays (id) WHERE backed_up_at IS NULL;
 CREATE INDEX IF NOT EXISTS stays_chat_cleanup ON stays (checked_out_at) WHERE NOT active AND chat_deleted_at IS NULL;
 
--- ---------- Guest feedback ----------
--- A feedback form is created when a guest checks out. The link (token) works
--- without a login for FEEDBACK_DAYS and takes one answer.
+-- ---------- After checkout: rate us on Google ----------
+-- One row per checkout: its token opens the thank-you page without a login for FEEDBACK_DAYS.
+-- rating, comment and submitted_at hold answers from the app's own star form (used until January 2027).
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS review_url TEXT NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS feedback (
   id            SERIAL PRIMARY KEY,

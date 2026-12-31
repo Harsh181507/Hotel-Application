@@ -252,6 +252,7 @@ data class HotelSettings(
     @SerialName("restaurant_open") val restaurantOpen: String = "12:00",
     @SerialName("restaurant_close") val restaurantClose: String = "23:00",
     @SerialName("table_booking_minutes") val tableBookingMinutes: Int = 90,
+    @SerialName("review_url") val reviewUrl: String = "",
 )
 
 // ---------- Guest: hotel info (taxes, how to pay, restaurant hours) ----------
@@ -439,7 +440,7 @@ data class FacilityBooking(
 data class AutopilotHandled(val stayId: Int, val action: String)
 
 @Serializable
-/** After checkout, [feedback] is the token of the stay's feedback form. */
+/** After checkout, [feedback] is the token of the thank-you page that asks for a Google rating. */
 data class SessionEnded(val reason: String = "", val feedback: String? = null)
 
 @Serializable

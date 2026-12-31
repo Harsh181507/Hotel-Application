@@ -90,6 +90,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         var taxFood by remember { mutableStateOf(pct(s.taxFoodPct)) }
         var taxVehicle by remember { mutableStateOf(pct(s.taxVehiclePct)) }
         var taxOther by remember { mutableStateOf(pct(s.taxOtherPct)) }
+        var reviewUrl by remember { mutableStateOf(s.reviewUrl) }
         var restOpen by remember { mutableStateOf(s.restaurantOpen) }
         var restClose by remember { mutableStateOf(s.restaurantClose) }
         var holdMinutes by remember { mutableStateOf(s.tableBookingMinutes.toString()) }
@@ -192,6 +193,15 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             HcCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionLabel("Google rating")
+                    Field(
+                        reviewUrl, { reviewUrl = it.trim().take(500) }, "Google review link", placeholder = "https://g.page/r/...", keyboardType = KeyboardType.Uri,
+                        supporting = "After check-out every guest gets a popup asking them to rate you on Google. To find the link: open your Google Business Profile, press “Ask for reviews” and copy it. Leave it empty for no popup.",
+                    )
+                }
+            }
+            HcCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel("Housekeeping")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -221,7 +231,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 "timezone" to timezone.trim(), "escalate_after_minutes" to minutes, "finish_after_minutes" to finishMinutes, "require_inspection" to inspection, "hk_show_name" to showName,
                                 "upi_id" to upiId, "payee_name" to payee.trim(), "gstin" to gstin,
                                 "tax_food_pct" to taxes[0], "tax_vehicle_pct" to taxes[1], "tax_other_pct" to taxes[2],
-                                "restaurant_open" to restOpen, "restaurant_close" to restClose, "table_booking_minutes" to hold,
+                                "review_url" to reviewUrl.trim(), "restaurant_open" to restOpen, "restaurant_close" to restClose, "table_booking_minutes" to hold,
                             ),
                         )
                     }.onSuccess { loaded = it; toast("Settings saved") }.onFailure { error = it.message }
