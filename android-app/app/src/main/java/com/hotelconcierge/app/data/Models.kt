@@ -283,7 +283,7 @@ data class GuestInfo(
 @Serializable
 data class BillStay(
     val id: Int, val roomNumber: String, val guestName: String, val guestLogin: String = "",
-    val active: Boolean = true, val checkedInAt: String, val checkedOutAt: String? = null,
+    val active: Boolean = true, val checkedInAt: String, val checkedOutAt: String? = null, val guestPhone: String = "",
 )
 
 @Serializable
@@ -319,6 +319,9 @@ data class TaxLine(val pct: Double, val paise: Int)
 @Serializable
 data class RoomBill(
     val stay: BillStay,
+    val billNo: String = "",
+    val pdf: String = "", // the PDF's private address on the server; "" when there is none
+    val whatsappText: String = "", // the message for the guest, written by the server
     val hotel: BillHotel = BillHotel(),
     val items: List<BillItem> = emptyList(),
     val payments: List<BillPayment> = emptyList(),

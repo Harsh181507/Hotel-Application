@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
@@ -198,6 +199,7 @@ private fun BillRow(b: BillSummary, onClick: () -> Unit) {
 private sealed interface BillDialog {
     data object Charge : BillDialog
     data object Advance : BillDialog
+    data object Send : BillDialog
     data class Pay(val chargeIds: List<Int>) : BillDialog
     data class Remove(val item: BillItem) : BillDialog
     data class Undo(val payment: com.hotelconcierge.app.data.BillPayment) : BillDialog
@@ -247,6 +249,7 @@ private fun BillDetail(stayId: Int, onBack: () -> Unit) {
                     )
                     SecondaryButton("Add charge / discount", { dialog = BillDialog.Charge }, icon = Icons.Outlined.Add)
                     SecondaryButton("Advance paid", { dialog = BillDialog.Advance }, icon = Icons.Outlined.Add)
+                    if (b.whatsappText.isNotEmpty()) SecondaryButton("Send on WhatsApp", { dialog = BillDialog.Send }, icon = Icons.AutoMirrored.Outlined.Send)
                 }
             }
             b.payments.filter { it.status == "pending" }.forEach { p ->
@@ -297,6 +300,7 @@ private fun BillDetail(stayId: Int, onBack: () -> Unit) {
             .onFailure { toast(it.message ?: "Failed") }
     }
     when (val d = dialog) {
+        BillDialog.Send -> SendBillDialog(b, onDismiss = { dialog = null })
         BillDialog.Charge -> ChargeDialog(onDismiss = { dialog = null }) { kind, description, amount ->
             post("/api/staff/billing/stays/$stayId/charges", jsonOf("kind" to kind, "description" to description, "amountPaise" to amount), if (kind == "discount") "Discount added" else "Added to the bill")
         }

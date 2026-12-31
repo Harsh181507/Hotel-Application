@@ -18,6 +18,7 @@ Hotel guest app + staff app:
 - **Vehicle booking**: the hotel lists its cars/bikes with driver and price; guests book a time slot, taken slots show as booked.
 - **Swimming pool, gym and spa**: the hotel sets hours, slot length, how many guests fit and a price (or free); guests book a slot and any price goes on the room bill.
 - **Final room bill**: room service, restaurant, vehicles, extras, GST, discount and advance, each item Paid / Unpaid.
+- **Bill on WhatsApp**: "Send on WhatsApp" on a bill opens WhatsApp with a message to the guest: the total and a private link to the bill as a PDF, or the PDF file itself; the staff member presses Send. The PDF is not stored: the server draws it from the bill each time the link is opened. The link stops working when the stay is deleted from the app (7 days after check-out, once it is paid and in the Google Sheet).
   The hotel types its UPI ID once; the app makes a QR with the exact amount and a button that opens the guest's UPI app.
   The guest taps "I have paid", the front desk confirms the money arrived, or records cash or card (no payment fees). Printable at check-out.
 - **Android app** (native Kotlin) for guests and staff: a built-in QR scanner for guests, and real
@@ -95,6 +96,8 @@ See **[DEPLOY.md](DEPLOY.md)** for step-by-step Render instructions.
 | `npm run test:features` | Autopilot, department tasks and permissions, late alerts step by step, ordering, housekeeping (21 checks) |
 | `npm run test:housekeeping` | Housekeeping manager: Auto / Manual, giving jobs, handing back, 3-minute backup, report. Run it in `backend`, with the server started with `ESCALATION_INTERVAL_MS=1000` |
 | `npm run test:wake` | Background jobs: no constant checking of the database, alerts and subscription end still on time. Run it in `backend`; practice database only |
+| `npm run test:start` | The combined list request gives every role exactly its own lists. Run it in `backend` |
+| `npm run test:billshare` | Bill on WhatsApp: PDF, private link and message. Run it in `backend` |
 | `npm run test:bookings` | Room bill with GST/discount/advance, UPI payments, table, vehicle and pool/gym/spa booking (31 checks) |
 | `npm run test:matcher` | The autopilot understands 31 real-style guest messages (English, Hinglish, Hindi, typos) |
 | `npm run test:load` | 50 guests chatting at the same time: speed, nothing lost, privacy between guests |

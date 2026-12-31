@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Banknote, Check, Plus, Printer, Receipt, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Banknote, Check, FileText, MessageCircle, Plus, Printer, Receipt, Share2, Undo2, X } from 'lucide-react';
 import { rupees } from '../lib/money.js';
 import { useSocketEvents } from '../lib/useSocket.js';
 import { CHARGE_KIND, PAY_STATUS, PAYMENT_METHOD, roomNote } from '../lib/booking.js';
+import { canSharePdf, pdfUrl, sharePdf, waLink, waNumber } from '../lib/billshare.js';
 import { ago, dayLabel, timeLabel } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
@@ -127,7 +128,7 @@ function BillDetail({ call, socket }) {
   const { stayId } = useParams();
   const [bill, setBill] = useState(null);
   const [error, setError] = useState('');
-  const [modal, setModal] = useState(null); // 'charge' | 'advance' | { pay: chargeIds[] }
+  const [modal, setModal] = useState(null); // 'charge' | 'advance' | 'send' | { pay: chargeIds[] }
 
   const load = useCallback(() => {
     call(`/api/staff/billing/stays/${stayId}`).then(setBill).catch((err) => setError(err.message));
@@ -185,6 +186,7 @@ function BillDetail({ call, socket }) {
         </button>
         <button className="btn btn-secondary" onClick={() => setModal('charge')}><Plus size={16} /> Add charge / discount</button>
         <button className="btn btn-ghost" onClick={() => setModal('advance')}><Plus size={16} /> Advance paid</button>
+        {bill.items.length > 0 && <button className="btn btn-whatsapp" onClick={() => setModal('send')}><MessageCircle size={16} /> Send on WhatsApp</button>}
       </div>
 
       {pending.map((p) => <PendingPayment key={p.id} p={{ ...p, roomNumber: stay.roomNumber }} call={call} onDone={load} showRoom={false} />)}
@@ -248,10 +250,39 @@ function BillDetail({ call, socket }) {
 
       <PrintableBill bill={bill} />
 
+      {modal === 'send' && <SendModal bill={bill} onClose={() => setModal(null)} />}
       {modal === 'charge' && <ChargeModal call={call} stayId={stayId} onClose={() => setModal(null)} onDone={done} />}
       {modal === 'advance' && <AdvanceModal call={call} stayId={stayId} onClose={() => setModal(null)} onDone={done} />}
       {modal?.pay && <PaymentModal call={call} bill={bill} chargeIds={modal.pay} onClose={() => setModal(null)} onDone={done} />}
     </div>
+  );
+}
+
+/** The bill on the guest's WhatsApp: a message with the PDF's link, or the PDF file itself. */
+function SendModal({ bill, onClose }) {
+  const [phone, setPhone] = useState(bill.stay.guestPhone);
+  const [busy, setBusy] = useState(false);
+  const number = waNumber(phone);
+
+  const share = async () => {
+    setBusy(true);
+    try { await sharePdf(bill); } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Send the bill on WhatsApp" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); window.open(waLink(number, bill), '_blank', 'noopener'); onClose(); }}>
+        <Field label="Guest's WhatsApp number" hint="WhatsApp opens with the bill ready. You press Send.">
+          <input className="input" type="tel" autoComplete="off" autoFocus maxLength={20} value={phone} placeholder="e.g. 98765 43210" onChange={(e) => setPhone(e.target.value.replace(/[^0-9+ -]/g, ''))} />
+        </Field>
+        <button className="btn btn-whatsapp btn-block btn-lg" disabled={!number}><MessageCircle size={18} /> Open WhatsApp</button>
+        {bill.pdf && (
+          <div className="row">
+            <a className="btn btn-secondary" href={pdfUrl(bill)} target="_blank" rel="noreferrer"><FileText size={16} /> See the PDF</a>
+            {canSharePdf() && <button type="button" className="btn btn-secondary" disabled={busy} onClick={share}><Share2 size={16} /> Share PDF file</button>}
+          </div>
+        )}
+      </form>
+    </Modal>
   );
 }
 
@@ -374,6 +405,8 @@ function PrintableBill({ bill }) {
       <div className="print-head">
         <div>
           <h1>{hotel.name}</h1>
+          {hotel.address && <div>{hotel.address}</div>}
+          {hotel.phone && <div>Phone: {hotel.phone}</div>}
           {hotel.gstin && <div>GSTIN: {hotel.gstin}</div>}
         </div>
         <div style={{ textAlign: 'right' }}>

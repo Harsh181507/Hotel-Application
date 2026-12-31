@@ -10,18 +10,19 @@ import { query, transaction } from '../db/pool.js';
 import { requireAdmin, requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newAccessCode, newRoomToken } from '../lib/codes.js';
-import { broadcastMessage, listMessages, markRead, saveMessage } from '../lib/chat.js';
+import { broadcastMessage, listConversations, listMessages, markRead, saveMessage } from '../lib/chat.js';
 import { emitToStaff, endGuestSessions, endStaffSessions } from '../lib/realtime.js';
-import { ALL_ROLES, departmentOf, DEPARTMENTS } from '../lib/departments.js';
+import { ALL_ROLES, departmentOf, DEPARTMENTS, HK_ASSIGNERS } from '../lib/departments.js';
 import { getRequest, listRequests, setRequestStatus } from '../lib/requests.js';
 import { listLate } from '../lib/late.js';
 import { changeDuty, declineJob, handOverWaiting, releaseJobsOf } from '../lib/assign.js';
-import { housekeepingSetup } from '../lib/duty.js';
+import { hkSetupFor, housekeepingSetup } from '../lib/duty.js';
+import { pendingPayments } from '../lib/billing.js';
 import { declineReason } from './housekeeping.js';
 import { invalidateFaqCache } from '../lib/autopilot.js';
 import { subscriptionOf } from '../lib/subscription.js';
-import { stayBill } from '../lib/orders.js';
-import { completeRoomCleaning, floorOf, markRoomDirty, reassignRoomsOf } from '../lib/housekeeping.js';
+import { listOrders, stayBill } from '../lib/orders.js';
+import { completeRoomCleaning, floorOf, listHkRooms, markRoomDirty, reassignRoomsOf } from '../lib/housekeeping.js';
 import { record, recordWork } from '../lib/history.js';
 import { createFeedbackForm } from './feedback.js';
 
@@ -241,21 +242,7 @@ router.post('/stays/:id/checkout', desk, async (req, res) => {
 
 // GET /api/staff/conversations  -> active guests, newest activity first
 router.get('/conversations', desk, async (req, res) => {
-  const { rows } = await query(
-    `SELECT s.id AS stay_id, s.guest_name, s.guest_login, r.number AS room_number,
-            lm.body AS last_body, lm.sender AS last_sender, lm.created_at AS last_at,
-            (SELECT count(*)::int FROM messages m
-              WHERE m.stay_id = s.id AND m.sender = 'guest' AND m.read_at IS NULL) AS unread
-       FROM stays s
-       JOIN rooms r ON r.id = s.room_id
-       LEFT JOIN LATERAL (
-         SELECT body, sender, created_at FROM messages WHERE stay_id = s.id ORDER BY id DESC LIMIT 1
-       ) lm ON true
-      WHERE s.hotel_id = $1 AND s.active
-      ORDER BY lm.created_at DESC NULLS LAST, s.id DESC`,
-    [req.user.hotelId],
-  );
-  res.json(rows);
+  res.json(await listConversations(req.user.hotelId));
 });
 
 // GET /api/staff/stays/:id/messages?before=<id>&limit=50  (works for past stays too)
@@ -380,7 +367,7 @@ router.delete('/faqs/:id', desk, async (req, res) => {
 
 // ---------- Hotel settings (admin) ----------
 
-const SETTINGS_COLUMNS = `name, autopilot_mode, night_start, night_end, timezone, escalate_after_minutes, finish_after_minutes, require_inspection, hk_show_name,
+const SETTINGS_COLUMNS = `name, address, phone, autopilot_mode, night_start, night_end, timezone, escalate_after_minutes, finish_after_minutes, require_inspection, hk_show_name,
   payment_qr_image_id, upi_id, payee_name, gstin, tax_food_pct::float AS tax_food_pct, tax_vehicle_pct::float AS tax_vehicle_pct,
   tax_other_pct::float AS tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes, review_url`;
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use HH:MM, e.g. 22:00');
@@ -393,16 +380,49 @@ router.get('/hotel', async (req, res) => {
 
 // GET /api/staff/subscription  -> the front desk's renewal reminder.
 // Read-only: only Signmozo changes the subscription (owner page).
-router.get('/subscription', async (req, res) => {
-  const sub = await subscriptionOf(req.user.hotelId);
+router.get('/subscription', async (req, res) => res.json(await renewalInfo(req.user.hotelId)));
+
+async function renewalInfo(hotelId) {
+  const sub = await subscriptionOf(hotelId);
   const { rows: [plan] } = await query(
     'SELECT h.max_rooms, (SELECT count(*)::int FROM rooms r WHERE r.hotel_id = h.id) AS rooms FROM hotels h WHERE h.id = $1',
-    [req.user.hotelId],
+    [hotelId],
   );
-  res.json({
+  return {
     status: sub.status, paidUntil: sub.paidUntil, daysLeft: sub.daysLeft, graceDays: sub.graceDays,
     maxRooms: plan.max_rooms, roomsUsed: plan.rooms,
+  };
+}
+
+// The lists behind the menu badges, and who may see them: the same rules as their own addresses.
+const DESK = ['admin', 'reception'];
+const HOUSEKEEPING = [...HK_ASSIGNERS, 'housekeeping'];
+const START = {
+  hotel: { load: async (u) => (await query('SELECT name FROM hotels WHERE id = $1', [u.hotelId])).rows[0] },
+  subscription: { roles: DESK, load: (u) => renewalInfo(u.hotelId) },
+  conversations: { roles: DESK, load: (u) => listConversations(u.hotelId) },
+  payments: { roles: DESK, load: (u) => pendingPayments(u.hotelId) },
+  tasks: { load: (u) => listRequests(u.hotelId, { status: 'open', department: departmentOf(u) ?? null, user: u }) },
+  late: { load: (u) => listLate(u) },
+  orders: { roles: [...DESK, 'kitchen'], load: (u) => listOrders(u.hotelId, { active: true }) },
+  rooms: { roles: HOUSEKEEPING, load: (u) => listHkRooms(u.hotelId) },
+  hk: { roles: HOUSEKEEPING, load: (u) => hkSetupFor(u) },
+};
+
+// GET /api/staff/start?lists=orders,late  -> several lists in one request (all of them without ?lists).
+// A list this role may not see is left out, and so is one that failed.
+router.get('/start', async (req, res) => {
+  const { lists } = z.object({ lists: z.string().max(200).optional() }).parse(req.query);
+  const wanted = lists ? lists.split(',') : Object.keys(START);
+  const names = Object.keys(START).filter((n) => wanted.includes(n) && (!START[n].roles || START[n].roles.includes(req.user.role)));
+  const done = await Promise.allSettled(names.map((n) => START[n].load(req.user)));
+  const out = {};
+  done.forEach((r, i) => {
+    if (r.status === 'fulfilled') out[names[i]] = r.value;
+    else console.error(`[start] ${names[i]}:`, r.reason.message);
   });
+  if (names.length && !Object.keys(out).length) throw done[0].reason;
+  res.json(out);
 });
 
 router.get('/settings', desk, async (req, res) => {
@@ -412,7 +432,7 @@ router.get('/settings', desk, async (req, res) => {
 
 // How each setting is called in the history.
 const SETTING_LABELS = {
-  name: 'Hotel name', autopilot_mode: 'Autopilot', night_start: 'Night starts', night_end: 'Night ends', timezone: 'Time zone',
+  name: 'Hotel name', address: 'Address', phone: 'Phone', autopilot_mode: 'Autopilot', night_start: 'Night starts', night_end: 'Night ends', timezone: 'Time zone',
   escalate_after_minutes: 'Late if not accepted (minutes)', finish_after_minutes: 'Late if not finished (minutes)', require_inspection: 'Rooms are checked after cleaning', hk_show_name: 'Guests see the housekeeper\'s name',
   payment_qr_image_id: 'QR picture', upi_id: 'UPI ID', payee_name: 'Name on UPI', gstin: 'GSTIN',
   tax_food_pct: 'GST on food', tax_vehicle_pct: 'GST on vehicles', tax_other_pct: 'GST on other items',
@@ -424,6 +444,8 @@ const settingText = (key, v) => (key === 'payment_qr_image_id' ? (v ? 'added' : 
 const taxPct = z.number().min(0).max(50);
 const settingsSchema = z.object({
   name: z.string().trim().min(1).max(100),
+  address: z.string().trim().max(200),
+  phone: guestPhone,
   autopilot_mode: z.enum(['always', 'night', 'off']),
   night_start: hhmm,
   night_end: hhmm,

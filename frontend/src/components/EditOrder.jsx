@@ -46,12 +46,12 @@ export default function EditOrder({ order, call, path, menuPath, onClose, onSave
     setBusy(true);
     setError('');
     try {
-      await call(path, {
+      const saved = await call(path, {
         method: 'PUT',
         body: { items: kept.map((l) => (l.line ? { line: l.line, quantity: l.qty } : { id: l.itemId, quantity: l.qty })), note: note.trim(), edits: start.edits },
       });
       toast(`Order #${order.id} changed`, 'success');
-      onSaved();
+      onSaved(saved);
     } catch (err) {
       setError(err.message);
       setBusy(false);

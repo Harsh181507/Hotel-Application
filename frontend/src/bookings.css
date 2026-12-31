@@ -161,3 +161,7 @@
 .sales-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 0; }
 .sales-facts dt { color: var(--muted); font-size: 13px; }
 .sales-facts dd { margin: 0; font-weight: 600; }
+
+/* ---------- Sending the bill ---------- */
+.btn-whatsapp { background: #167a45; color: #fff; }
+.btn-whatsapp:hover:not(:disabled) { background: #11653a; }

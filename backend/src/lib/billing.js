@@ -13,6 +13,8 @@ import { emitToConversation, emitToStaff } from './realtime.js';
 import { HttpError, notFound } from './errors.js';
 import { record } from './history.js';
 import { BILL_TOTALS } from './billing-sql.js';
+import { billPath, billText } from './billlink.js';
+import { canDraw } from './billpdf.js';
 
 export const STAFF_CHARGE_KINDS = ['restaurant', 'extra', 'discount'];
 export const PAYMENT_METHODS = ['upi', 'cash', 'card', 'other'];
@@ -68,7 +70,7 @@ export async function voidChargeFor(db, where, value) {
 async function loadBill(db, hotelId, stayId) {
   const { rows: [stay] } = await db.query(
     `SELECT s.id, s.guest_name, s.guest_login, s.active, s.checked_in_at, s.checked_out_at, r.number AS room_number,
-            h.name AS hotel_name, h.gstin, h.upi_id, h.payee_name
+            s.guest_phone, h.name AS hotel_name, h.address, h.phone, h.timezone, h.gstin, h.upi_id, h.payee_name
        FROM stays s JOIN rooms r ON r.id = s.room_id JOIN hotels h ON h.id = s.hotel_id
       WHERE s.id = $1 AND s.hotel_id = $2`,
     [stayId, hotelId],
@@ -112,12 +114,17 @@ async function loadBill(db, hotelId, stayId) {
     if (c.tax_paise) taxes.set(Number(c.tax_pct), (taxes.get(Number(c.tax_pct)) ?? 0) + c.tax_paise);
   }
 
-  return {
+  const bill = {
+    billNo: String(stay.id),
     stay: {
       id: stay.id, roomNumber: stay.room_number, guestName: stay.guest_name, guestLogin: stay.guest_login,
       active: stay.active, checkedInAt: stay.checked_in_at, checkedOutAt: stay.checked_out_at,
+      guestPhone: stay.guest_phone,
     },
-    hotel: { name: stay.hotel_name, gstin: stay.gstin, upiId: stay.upi_id, payeeName: stay.payee_name || stay.hotel_name },
+    hotel: {
+      name: stay.hotel_name, address: stay.address, phone: stay.phone, timezone: stay.timezone,
+      gstin: stay.gstin, upiId: stay.upi_id, payeeName: stay.payee_name || stay.hotel_name,
+    },
     items: charges.map((c) => ({
       id: c.id,
       kind: c.kind,
@@ -152,6 +159,10 @@ async function loadBill(db, hotelId, stayId) {
     // What can still be paid now (payments waiting for a check are not counted twice).
     dueNowPaise: Math.max(0, balance - pending),
   };
+  // The PDF's private address; '' while the bill is empty or a name has letters the font lacks (Hindi).
+  bill.pdf = charges.length && canDraw(bill) ? billPath(stay.id) : '';
+  bill.whatsappText = charges.length ? billText(bill) : '';
+  return bill;
 }
 
 export const getBill = (hotelId, stayId) => loadBill({ query }, hotelId, stayId);
@@ -198,8 +209,9 @@ async function tellGuest(hotelId, stayId, text) {
   broadcastMessage(hotelId, message);
 }
 
-export function billChanged(hotelId, stayId) {
-  emitToConversation(hotelId, stayId, 'bill:updated', { stayId });
+/** payments = the list of payments to check changed as well, so the front desk loads it again. */
+export function billChanged(hotelId, stayId, { payments = false } = {}) {
+  emitToConversation(hotelId, stayId, 'bill:updated', { stayId, payments });
 }
 
 /** Front desk adds a restaurant bill, an extra (laundry, minibar...) or a discount. */
@@ -312,7 +324,7 @@ export async function guestPayment({ hotelId, stayId, roomNumber, guestName, utr
   });
 
   await tellGuest(hotelId, stayId, `Payment of ${rupees(payment.amount_paise)} by UPI${ref ? ` (ref ${ref})` : ''}: thank you. The front desk will check it and confirm shortly.`);
-  billChanged(hotelId, stayId);
+  billChanged(hotelId, stayId, { payments: true });
   emitToStaff(hotelId, 'payment:submitted', {
     id: payment.id, stayId, roomNumber, guestName, amountPaise: payment.amount_paise, utr: ref ?? '', createdAt: payment.created_at,
   });
@@ -336,7 +348,7 @@ export async function staffPayment({ hotelId, stayId, staffId, method, chargeIds
     });
   });
   await tellGuest(hotelId, stayId, `Payment of ${rupees(payment.amount_paise)} received (${METHOD_LABEL[method]}). Thank you!`);
-  billChanged(hotelId, stayId);
+  billChanged(hotelId, stayId, { payments: true });
   return payment;
 }
 
@@ -347,7 +359,7 @@ export async function staffAdvance({ hotelId, stayId, staffId, amountPaise, note
     hotelId, stayId, amountPaise, method: 'advance', utr: null, status: 'confirmed', note,
     fromGuest: false, staffId, chargeIds: [],
   }));
-  billChanged(hotelId, stayId);
+  billChanged(hotelId, stayId, { payments: true });
   return payment;
 }
 
@@ -368,7 +380,7 @@ export async function decidePayment({ hotelId, paymentId, staffId, confirm, note
       ? `Payment of ${rupees(payment.amount_paise)} confirmed. Thank you!`
       : `We couldn't find your payment of ${rupees(payment.amount_paise)} ${payment.utr ? ` (UPI ref ${payment.utr})` : ''} yet. Please check in your UPI app that it went through, or contact the front desk.`);
   }
-  billChanged(hotelId, payment.stay_id);
+  billChanged(hotelId, payment.stay_id, { payments: true });
   return payment;
 }
 

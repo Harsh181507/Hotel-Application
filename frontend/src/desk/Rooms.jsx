@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { qrImage } from '../lib/qr.js';
 import { Plus, UserPlus, KeyRound, QrCode, LogOut, Copy, Download, BellOff, Receipt } from 'lucide-react';
 import { useSocketEvents } from '../lib/useSocket.js';
@@ -50,8 +50,8 @@ export default function Rooms({ call, socket, isAdmin }) {
     if (!window.confirm(`Check out ${room.stay.guestName} from room ${room.number}?${warning}`)) return;
     try {
       const res = await call(`/api/staff/stays/${room.stay.id}/checkout`, { method: 'POST' });
-      toast(`Room ${room.number} checked out. The final bill stays in Bills for printing.`, 'success');
-      if (res.reviewUrl) setAskRating({ link: res.reviewUrl, guestName: room.stay.guestName });
+      toast(`Room ${room.number} checked out. The final bill stays in Bills, to print or send on WhatsApp.`, 'success');
+      if (res.reviewUrl) setAskRating({ link: res.reviewUrl, guestName: room.stay.guestName, stayId: room.stay.id });
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -323,6 +323,7 @@ function RatingModal({ info, onClose }) {
       <div className="qr-box">{image ? <img src={image} alt="Google review QR code" /> : <span className="spinner" />}</div>
       <div className="row">
         <button className="btn btn-secondary" onClick={copy}><Copy size={16} /> Copy link</button>
+        <Link className="btn btn-secondary" to={`/desk/bills/${info.stayId}`}>Send the bill</Link>
       </div>
       <p className="muted small">The guest’s own phone also shows a popup asking for a Google rating.</p>
       <button className="btn btn-primary btn-block" onClick={onClose}>Done</button>

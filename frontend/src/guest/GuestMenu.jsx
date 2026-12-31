@@ -6,6 +6,7 @@ import { storage } from '../lib/session.js';
 import { useSocketEvents } from '../lib/useSocket.js';
 import { ORDER_STEPS, ORDER_STATUS } from '../lib/requestTypes.js';
 import { timeAgo } from '../lib/format.js';
+import { putOrder } from '../lib/lists.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
 import EditOrder from '../components/EditOrder.jsx';
@@ -16,6 +17,12 @@ export const VegMark = ({ veg }) => (
   <span className={`veg-mark ${veg ? 'veg' : 'nonveg'}`} title={veg ? 'Vegetarian' : 'Non-vegetarian'}><i /></span>
 );
 
+// The guest's orders with some of them renewed, and what they cost together.
+const withOrders = (list, changed) => {
+  const orders = changed.reduce((l, o) => putOrder(l, o, { keepCancelled: true }), list);
+  return { orders, total_paise: orders.reduce((n, o) => n + (o.status === 'cancelled' ? 0 : o.total_paise), 0) };
+};
+
 export default function GuestMenu({ call, socket, room, info, active, onOpenBill }) {
   const cartKey = `anemos.cart.${room}`;
   const [items, setItems] = useState(null);
@@ -25,7 +32,10 @@ export default function GuestMenu({ call, socket, room, info, active, onOpenBill
   const [checkout, setCheckout] = useState(false);
 
   const loadMenu = useCallback(() => call('/api/guest/menu').then(setItems).catch(() => setItems((v) => v ?? [])), [call]);
-  const loadOrders = useCallback(() => call('/api/guest/orders').then(setOrders).catch(() => {}), [call]);
+  // One changed order, from the live message or from the answer to what the guest did.
+  const putOne = useCallback((o) => setOrders((cur) => withOrders(cur.orders, [o])), []);
+  const loadOrders = useCallback(() => call('/api/guest/orders')
+    .then((got) => setOrders((cur) => withOrders(got.orders, cur.orders))).catch(() => {}), [call]);
 
   useEffect(() => {
     if (!active) return;
@@ -33,7 +43,7 @@ export default function GuestMenu({ call, socket, room, info, active, onOpenBill
     loadOrders();
   }, [active, loadMenu, loadOrders]);
 
-  useSocketEvents(socket, { 'order:updated': loadOrders, 'order:new': loadOrders }, [loadOrders]);
+  useSocketEvents(socket, { 'order:updated': putOne, 'order:new': putOne, connect: () => { if (active) loadOrders(); } }, [putOne, loadOrders, active]);
 
   useEffect(() => { storage.write(cartKey, Object.keys(cart).length ? cart : null); }, [cart, cartKey]);
 
@@ -80,7 +90,7 @@ export default function GuestMenu({ call, socket, room, info, active, onOpenBill
           )}
         </div>
 
-        {activeOrders.map((o) => <OrderTracker key={o.id} order={o} call={call} onChange={loadOrders} onPay={onOpenBill} />)}
+        {activeOrders.map((o) => <OrderTracker key={o.id} order={o} call={call} onOrder={putOne} onReload={loadOrders} onPay={onOpenBill} />)}
 
         <div className="chips menu-chips">
           {categories.map((c) => (
@@ -137,10 +147,10 @@ export default function GuestMenu({ call, socket, room, info, active, onOpenBill
           setQty={setQty}
           call={call}
           onClose={() => setCheckout(false)}
-          onPlaced={() => {
+          onPlaced={(order) => {
             setCart({});
             setCheckout(false);
-            loadOrders();
+            putOne(order);
             toast('Order sent to the kitchen. You can change it until they accept it.', 'success');
           }}
           onMenuChanged={loadMenu}
@@ -151,17 +161,16 @@ export default function GuestMenu({ call, socket, room, info, active, onOpenBill
   );
 }
 
-function OrderTracker({ order, call, onChange, onPay }) {
+function OrderTracker({ order, call, onOrder, onReload, onPay }) {
   const [editing, setEditing] = useState(false);
   const step = ORDER_STEPS.indexOf(order.status);
   const cancel = async () => {
     if (!window.confirm(`Cancel order #${order.id}?`)) return;
     try {
-      await call(`/api/guest/orders/${order.id}/cancel`, { method: 'POST' });
-      onChange();
+      onOrder(await call(`/api/guest/orders/${order.id}/cancel`, { method: 'POST' }));
     } catch (err) {
       toast(err.message, 'error');
-      onChange();
+      onReload();
     }
   };
   return (
@@ -198,7 +207,7 @@ function OrderTracker({ order, call, onChange, onPay }) {
           path={`/api/guest/orders/${order.id}`}
           menuPath="/api/guest/menu"
           onClose={() => setEditing(false)}
-          onSaved={() => { setEditing(false); onChange(); }}
+          onSaved={(saved) => { setEditing(false); onOrder(saved); }}
         />
       )}
     </div>
@@ -215,8 +224,7 @@ function CheckoutSheet({ lines, total, taxPct, setQty, call, onClose, onPlaced, 
     setBusy(true);
     setError('');
     try {
-      await call('/api/guest/orders', { method: 'POST', body: { items: lines.map((l) => ({ id: l.item.id, quantity: l.qty })), note } });
-      onPlaced();
+      onPlaced(await call('/api/guest/orders', { method: 'POST', body: { items: lines.map((l) => ({ id: l.item.id, quantity: l.qty })), note } }));
     } catch (err) {
       setError(err.message);
       setBusy(false);

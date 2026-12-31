@@ -14,6 +14,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -81,6 +82,19 @@ object Api {
     suspend inline fun <reified T> post(path: String, body: JsonElement? = null): T = json.decodeFromString(call("POST", path, body))
     suspend inline fun <reified T> put(path: String, body: JsonElement): T = json.decodeFromString(call("PUT", path, body))
     suspend inline fun <reified T> patch(path: String, body: JsonElement): T = json.decodeFromString(call("PATCH", path, body))
+
+    /** Saves a public file of the hotel's server, such as a bill's PDF. */
+    suspend fun download(path: String, to: File) = withContext(Dispatchers.IO) {
+        val base = (SessionStore.session.value?.server ?: SessionStore.staffServer).trimEnd('/')
+        try {
+            http.newCall(Request.Builder().url(base + path).build()).execute().use { res ->
+                if (!res.isSuccessful) throw ApiException(res.code, "The PDF could not be made. Please try again.")
+                to.outputStream().use { out -> res.body!!.byteStream().copyTo(out) }
+            }
+        } catch (e: IOException) {
+            throw ApiException(0, "Cannot reach ${host(base)}. Check your internet connection.")
+        }
+    }
 
     /** For calls whose answer we don't need. */
     suspend fun send(method: String, path: String, body: JsonElement? = null) {

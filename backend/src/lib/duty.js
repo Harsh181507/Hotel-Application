@@ -18,6 +18,13 @@ export async function housekeepingSetup(hotelId) {
   return h;
 }
 
+/** What a housekeeping screen needs: Auto or Manual, and whether this person is on duty. */
+export async function hkSetupFor(user) {
+  const { mode, manual, hasManager } = await housekeepingSetup(user.hotelId);
+  const { rows: [me] } = await query('SELECT duty FROM staff WHERE id = $1', [user.id]);
+  return { mode, manual, hasManager, duty: me.duty };
+}
+
 export async function onDuty(hotelId) {
   const { rows } = await query("SELECT id FROM staff WHERE hotel_id = $1 AND role = 'housekeeping' AND active AND duty = 'on'", [hotelId]);
   return rows.map((r) => r.id);

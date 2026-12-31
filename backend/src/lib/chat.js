@@ -41,3 +41,22 @@ export async function markRead({ hotelId, stayId, readerType }) {
   if (rowCount) emitToConversation(hotelId, stayId, 'messages:read', { stayId, by: readerType });
   return rowCount;
 }
+
+/** The front desk's inbox: every guest who is staying, the latest message first. */
+export async function listConversations(hotelId) {
+  const { rows } = await query(
+    `SELECT s.id AS stay_id, s.guest_name, s.guest_login, r.number AS room_number,
+            lm.body AS last_body, lm.sender AS last_sender, lm.created_at AS last_at,
+            (SELECT count(*)::int FROM messages m
+              WHERE m.stay_id = s.id AND m.sender = 'guest' AND m.read_at IS NULL) AS unread
+       FROM stays s
+       JOIN rooms r ON r.id = s.room_id
+       LEFT JOIN LATERAL (
+         SELECT body, sender, created_at FROM messages WHERE stay_id = s.id ORDER BY id DESC LIMIT 1
+       ) lm ON true
+      WHERE s.hotel_id = $1 AND s.active
+      ORDER BY lm.created_at DESC NULLS LAST, s.id DESC`,
+    [hotelId],
+  );
+  return rows;
+}

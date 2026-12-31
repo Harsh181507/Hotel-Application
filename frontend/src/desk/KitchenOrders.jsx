@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlarmClock, Bike, Check, CheckCircle2, Pencil, XCircle, StickyNote } from 'lucide-react';
-import { useSocketEvents } from '../lib/useSocket.js';
 import { rupees } from '../lib/money.js';
 import { ago } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
@@ -14,36 +13,29 @@ const COLUMNS = [
 
 // The kitchen screen: tickets move left to right. Works well on a tablet.
 // Until the kitchen accepts an order it can be changed or cancelled, here and by the guest; after that by nobody.
-export default function KitchenOrders({ call, socket }) {
-  const [orders, setOrders] = useState(null);
+// The list itself lives in DeskApp, which keeps it up to date from the live messages.
+export default function KitchenOrders({ call, orders, onOrder, onReload }) {
   const [editing, setEditing] = useState(null); // the order being changed
 
-  const load = useCallback(() => {
-    call('/api/staff/dining/orders?active=true').then(setOrders).catch(() => setOrders([]));
-  }, [call]);
-
-  useEffect(() => { load(); }, [load]);
   // Refresh the "x min ago" labels every 30 seconds.
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 30_000);
     return () => clearInterval(t);
   }, []);
-  useSocketEvents(socket, { 'order:new': load, 'order:updated': load, 'order:escalated': load, connect: load }, [load]);
 
   const move = async (order, status) => {
     if (status === 'cancelled' && !window.confirm(`Cancel order #${order.id} for room ${order.room_number}?`)) return;
     try {
-      await call(`/api/staff/dining/orders/${order.id}`, { method: 'PATCH', body: { status, edits: order.edits } });
-      load();
+      onOrder(await call(`/api/staff/dining/orders/${order.id}`, { method: 'PATCH', body: { status, edits: order.edits } }));
     } catch (err) {
       toast(err.message, 'error');
-      load();
+      onReload('orders');
     }
   };
 
   if (orders === null) return <div className="page"><div className="chat-empty"><span className="spinner" /></div></div>;
-  const delivered = orders.filter((o) => o.status === 'delivered');
+  const delivered = orders.filter((o) => o.status === 'delivered' && Date.now() - new Date(o.updated_at) < 2 * 60 * 60_000);
 
   return (
     <div className="page page-wide">
@@ -106,7 +98,7 @@ export default function KitchenOrders({ call, socket }) {
           path={`/api/staff/dining/orders/${editing.id}`}
           menuPath="/api/staff/dining/items"
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); load(); }}
+          onSaved={(saved) => { setEditing(null); onOrder(saved); }}
         />
       )}
     </div>

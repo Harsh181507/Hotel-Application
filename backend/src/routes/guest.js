@@ -31,13 +31,21 @@ router.get('/me', (req, res) => {
   res.json({ name: req.user.name, roomNumber: req.user.roomNumber });
 });
 
+const answersOf = async (hotelId) => (await query(
+  'SELECT id, category, question, answer FROM faqs WHERE hotel_id = $1 ORDER BY sort_order, id', [hotelId],
+)).rows;
+
+// GET /api/guest/start  -> what the guest's page shows first, in one request
+router.get('/start', async (req, res) => {
+  const { hotelId, stayId } = req.user;
+  const [info, faqs, messages] = await Promise.all([infoOf(hotelId), answersOf(hotelId), listMessages(stayId, pageSchema.parse({}))]);
+  res.json({ info, faqs, messages });
+});
+
 // GET /api/guest/faqs  -> the whole "local answers" list. Load it once and
 // search it in the browser; no server call is needed per question.
 router.get('/faqs', async (req, res) => {
-  const { rows } = await query(
-    'SELECT id, category, question, answer FROM faqs WHERE hotel_id = $1 ORDER BY sort_order, id',
-    [req.user.hotelId],
-  );
+  const rows = await answersOf(req.user.hotelId);
   res.set('Cache-Control', 'no-cache');
   res.json(rows);
 });
@@ -154,8 +162,9 @@ router.post('/orders/:id/cancel', async (req, res) => {
 // ---------- Hotel info: taxes, how to pay, restaurant hours ----------
 
 // GET /api/guest/info
-router.get('/info', async (req, res) => {
-  const { hotelId } = req.user;
+router.get('/info', async (req, res) => res.json(await infoOf(req.user.hotelId)));
+
+async function infoOf(hotelId) {
   const { rows: [h] } = await query(
     `SELECT name, tax_food_pct, tax_vehicle_pct, tax_other_pct, restaurant_open, restaurant_close, table_booking_minutes,
             (SELECT count(*)::int FROM dining_tables t WHERE t.hotel_id = hotels.id AND t.active) AS tables,
@@ -165,7 +174,7 @@ router.get('/info', async (req, res) => {
     [hotelId],
   );
   const clock = await hotelNow({ query }, hotelId);
-  res.json({
+  return {
     hotelName: h.name,
     today: clock.today,
     time: clock.time,
@@ -174,8 +183,8 @@ router.get('/info', async (req, res) => {
     restaurant: { open: h.restaurant_open, close: h.restaurant_close, minutes: h.table_booking_minutes, tables: h.tables },
     vehicles: h.vehicles,
     facilities: h.facilities, // which of pool / gym / spa guests can book
-  });
-});
+  };
+}
 
 // ---------- Room bill and payments ----------
 

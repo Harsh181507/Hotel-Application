@@ -4,6 +4,7 @@ import { CheckCircle2, XCircle, RotateCcw, Hand, AlarmClock, UserRound, UserPlus
 import { useSocketEvents } from '../lib/useSocket.js';
 import { canAssign, DEPARTMENTS, isDeskRole, requestType, STATUS } from '../lib/requestTypes.js';
 import { timeAgo } from '../lib/format.js';
+import { isActive, putRequest } from '../lib/lists.js';
 import { toast } from '../lib/toast.js';
 import { AssignSheet, DeclineSheet, ModeSwitch } from './HkParts.jsx';
 
@@ -39,15 +40,22 @@ export default function Tasks({ call, socket, role, staffId, hk, onHk }) {
   }, [call, filter, dept, desk]);
 
   useEffect(() => { load(); }, [load]);
+  // A changed request is put in this list, or taken out of it, without downloading the list again.
+  // Not for housekeepers: which jobs they see is decided by the server.
+  const apply = useCallback((q) => {
+    if (role === 'housekeeping') { load(); return; }
+    setItems((list) => putRequest(list, q, (r) => (!dept || !desk || r.department === dept)
+      && (!filter || (filter === 'late' ? isActive(r) && Boolean(r.escalated_at || (manager && r.hk_late_at)) : r.status === filter))));
+  }, [role, load, dept, desk, filter, manager]);
   useSocketEvents(socket, {
-    'request:new': load, 'request:updated': load, 'request:escalated': load, 'hk:changed': load, connect: load,
-  }, [load]);
+    'request:new': apply, 'request:updated': apply, 'request:escalated': apply, 'hk:changed': load, connect: load,
+  }, [load, apply]);
 
   const setStatus = async (r, status, verb) => {
     try {
-      await call(`/api/staff/requests/${r.id}`, { method: 'PATCH', body: { status } });
+      const saved = await call(`/api/staff/requests/${r.id}`, { method: 'PATCH', body: { status } });
       toast(`Room ${r.room_number}: ${verb}`, 'success');
-      load();
+      apply(saved);
     } catch (err) {
       toast(err.message, 'error');
     }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { BookOpen, CalendarPlus, MessagesSquare, LogOut, QrCode, Receipt, UtensilsCrossed } from 'lucide-react';
-import { api, createClient } from '../lib/api.js';
+import { api } from '../lib/api.js';
+import { createStartClient } from '../lib/lists.js';
 import { useSession } from '../lib/session.js';
 import { useSocket, useSocketEvents } from '../lib/useSocket.js';
 import GuestLogin from './GuestLogin.jsx';
@@ -15,6 +16,9 @@ const ENDED = {
   checked_out: 'You have been checked out. Thank you for staying with us!',
   code_changed: 'Your access code was changed by the front desk. Please log in again.',
 };
+
+// What the page asks for as it opens; it comes in one request.
+const START = { '/api/guest/info': 'info', '/api/guest/faqs': 'faqs', '/api/guest/messages?limit=50': 'messages' };
 
 export default function GuestApp() {
   const room = new URLSearchParams(useLocation().search).get('room');
@@ -47,7 +51,7 @@ function GuestHome({ session, room, logout }) {
     logout(msg || 'Your session has ended. Please log in again.');
     if (page?.feedback) navigate(`/feedback/${page.feedback}`, { replace: true });
   }, [logout, navigate, session.token]);
-  const call = useMemo(() => createClient(session.token, expire), [session.token, expire]);
+  const call = useMemo(() => createStartClient(session.token, expire, '/api/guest/start', START), [session.token, expire]);
   const { socket, connected } = useSocket(session.token, expire);
   // Taxes, how to pay, restaurant hours and the hotel's date/time (for bookings).
   const [info, setInfo] = useState(null);

@@ -15,7 +15,9 @@ export default function GuestBill({ call, socket, info, active, roomNumber }) {
 
   const load = useCallback(() => call('/api/guest/bill').then(setBill).catch(() => {}), [call]);
   useEffect(() => { if (active) load(); }, [active, load]);
-  useSocketEvents(socket, { 'bill:updated': load, connect: load }, [load]);
+  // Only while it is on screen: opening the tab loads it anyway.
+  const changed = () => { if (active) load(); };
+  useSocketEvents(socket, { 'bill:updated': changed, connect: changed }, [active, load]);
 
   if (!bill) return <div className="chat-empty"><span className="spinner" /></div>;
 

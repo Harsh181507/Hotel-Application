@@ -54,6 +54,12 @@ export default function Settings({ call }) {
         <Field label="Hotel name (shown to guests)">
           <input className="input" value={s.name} onChange={(e) => set('name', e.target.value)} required maxLength={100} />
         </Field>
+        <Field label="Address (printed on bills, optional)">
+          <input className="input" value={s.address} onChange={(e) => set('address', e.target.value)} maxLength={200} placeholder="Street, city, PIN code" />
+        </Field>
+        <Field label="Phone (printed on bills, optional)">
+          <input className="input" type="tel" value={s.phone} onChange={(e) => set('phone', e.target.value.replace(/[^0-9+ -]/g, ''))} maxLength={20} placeholder="e.g. +91 98765 43210" />
+        </Field>
       </section>
 
       <section className="settings-card">

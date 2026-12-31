@@ -23,6 +23,8 @@
     "test:history": "node --env-file-if-exists=.env scripts/history-test.js",
     "test:housekeeping": "node --env-file-if-exists=.env scripts/housekeeping-test.js",
     "test:wake": "node --env-file-if-exists=.env scripts/wake-test.js",
+    "test:start": "node --env-file-if-exists=.env scripts/start-test.js",
+    "test:billshare": "node --env-file-if-exists=.env scripts/billshare-test.js",
     "test:drive": "node --env-file-if-exists=.env scripts/drive-test.js"
   },
   "dependencies": {

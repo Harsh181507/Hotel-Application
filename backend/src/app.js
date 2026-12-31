@@ -4,8 +4,12 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
+import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { query } from './db/pool.js';
+import { getBill } from './lib/billing.js';
+import { stayOfBillPath } from './lib/billlink.js';
+import { billFileName, billPdf } from './lib/billpdf.js';
 import { getPhoto } from './lib/photos.js';
 import { wakeAfterChanges } from './lib/wake.js';
 import authRoutes from './routes/auth.js';
@@ -68,6 +72,18 @@ export function createApp() {
     if (!img) return res.status(404).json({ error: 'Not found' });
     res.set({ 'Content-Type': img.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Cross-Origin-Resource-Policy': 'cross-origin' });
     res.send(img.data);
+  });
+
+  // The PDF bill a guest gets on WhatsApp. No login: the link itself is the key (lib/billlink.js).
+  app.get('/bill/:code', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false }), async (req, res) => {
+    const stayId = stayOfBillPath(req.path);
+    const { rows: [stay] } = stayId ? await query('SELECT hotel_id FROM stays WHERE id = $1', [stayId]) : { rows: [] };
+    const bill = stay && await getBill(stay.hotel_id, stayId);
+    res.set({ 'X-Robots-Tag': 'noindex', 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' });
+    if (!bill?.pdf) return res.status(404).type('text/plain').send('This bill is no longer online. Please ask the hotel for a copy.');
+    res.removeHeader('Content-Security-Policy'); // some browsers do not show a PDF with it
+    res.set({ 'Content-Disposition': `inline; filename="${billFileName(bill)}"`, 'Cross-Origin-Resource-Policy': 'cross-origin' });
+    res.type('application/pdf').send(billPdf(bill));
   });
 
   app.use('/api/auth', authRoutes);

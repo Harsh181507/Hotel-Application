@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { HK_ASSIGNERS } from '../lib/departments.js';
 import { assignJobs, changeDuty, dailyReport, declineJob, handOverWaiting } from '../lib/assign.js';
-import { housekeepingSetup, listHousekeepers } from '../lib/duty.js';
+import { hkSetupFor, housekeepingSetup, listHousekeepers } from '../lib/duty.js';
 import { requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { recordWork } from '../lib/history.js';
@@ -37,11 +37,7 @@ router.get('/staff', assigner, async (req, res) => {
 });
 
 // GET /api/staff/housekeeping/setup  -> Auto or Manual, and (for a housekeeper) whether they are on duty
-router.get('/setup', async (req, res) => {
-  const { mode, manual, hasManager } = await housekeepingSetup(req.user.hotelId);
-  const { rows: [me] } = await query('SELECT duty FROM staff WHERE id = $1', [req.user.id]);
-  res.json({ mode, manual, hasManager, duty: me.duty });
-});
+router.get('/setup', async (req, res) => res.json(await hkSetupFor(req.user)));
 
 // PUT /api/staff/housekeeping/mode  { mode: auto | manual }
 router.put('/mode', assigner, async (req, res) => {
