@@ -80,7 +80,7 @@ const fake = http.createServer(async (req, res) => {
 await new Promise((r) => fake.listen(0, r));
 const GOOGLE = `http://localhost:${fake.address().port}`;
 
-const server = spawn(process.execPath, ['src/server.js'], {
+const startServer = () => spawn(process.execPath, ['src/server.js'], {
   env: {
     ...process.env, PORT: String(PORT), REDIS_URL: '', RETENTION_CHECK_MS: '300', HISTORY_RETRY_MS: '300', CLEANUP_MS: '300', GOOGLE_SHEET_ID: '',
     GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify(account), GOOGLE_TOKEN_URL: `${GOOGLE}/token`, GOOGLE_SHEETS_URL: GOOGLE, GOOGLE_DOCS_URL: GOOGLE,
@@ -88,8 +88,9 @@ const server = spawn(process.execPath, ['src/server.js'], {
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverLog = '';
-server.stdout.on('data', (d) => { serverLog += d; });
-server.stderr.on('data', (d) => { serverLog += d; });
+let server;
+const boot = () => { server = startServer(); for (const out of [server.stdout, server.stderr]) out.on('data', (d) => { serverLog += d; }); };
+boot();
 const stop = () => { server.kill(); fake.close(); };
 process.on('exit', stop);
 
@@ -428,6 +429,23 @@ try {
   assert.deepEqual([(await file('2001-01')).status, (await file('2026-13')).status], [404, 400]);
   assert.deepEqual(await must('GET', '/api/staff/history/sales', other), { connected: true, months: [] }, 'another hotel sees none of it');
   ok('monthly sales and the Excel files come from the sheet, also for deleted stays');
+
+  // ---- a start with nothing new to write: the tabs are made and the old tab is sorted all the same ----
+  const saved = async () => (await pool.query("SELECT count(*)::int AS n FROM activity_log a JOIN hotels h ON h.id = a.hotel_id WHERE h.history_sheet_id = $1 AND NOT a.in_sheet AND a.action NOT LIKE 'Feedback%'", [D])).rows[0].n === 0;
+  assert.ok(await waitFor(saved), serverLog);
+  const closed = new Promise((r) => server.once('exit', r));
+  server.kill();
+  await closed;
+  for (const t of tabsOf(D)) sheets.delete(`${D}|${t}`);
+  sheets.set(`${D}|Work history`, [['Date and time', 'Room', 'Guest', 'Stay no.', 'Done by', 'What', 'Details', 'Part', 'Line no.'], ...oldLines.map((l) => l.row)]);
+  boot();
+  assert.ok(await waitFor(() => tabsOf(D).includes('Work history (old)')), serverLog);
+  assert.deepEqual(tabsOf(D).sort(), [...TABS, 'Work history (old)'].sort());
+  for (const l of oldLines) assert.deepEqual(inTabs(l.tab).slice(1), [l.row], l.tab);
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(work().length, 8, 'only once');
+  assert.ok(await waitFor(async () => (await fetch(`${API}/health`).catch(() => null))?.ok), serverLog);
+  ok('after an update the tabs are there without anybody doing anything');
   await connect('');
   await keep('1');
 

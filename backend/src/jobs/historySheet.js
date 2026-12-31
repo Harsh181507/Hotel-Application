@@ -137,7 +137,7 @@ async function saveWork(hotelId) {
           WHERE a.hotel_id = $1 AND NOT ${LINE_SAVED} ORDER BY a.id LIMIT 1000`,
         [hotelId],
       );
-      if (!lines.length) return;
+      if (!lines.length && compared.has(sheet)) return; // after a start the tabs are made even when there is nothing new
       known ??= compared.has(sheet) ? new Set() : await openTabs(sheet);
       const roles = new Map(lines.map((l) => [l.id, l.role]));
       await addToTabs(sheet, lines.filter((l) => !known.has(l.id)).map((l) => [
