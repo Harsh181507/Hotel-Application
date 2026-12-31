@@ -273,10 +273,10 @@ export async function watchHousekeeping() {
   return waiting.length + rooms.length + ignored.length;
 }
 
-/** Jobs done and average time per housekeeper, for one day in the hotel's own time zone (default: today). */
-export async function dailyReport(hotelId, day = null) {
+/** Jobs done and average time per housekeeper, today in the hotel's own time zone. */
+export async function dailyReport(hotelId) {
   const { rows } = await query(
-    `WITH d AS (SELECT h.id, COALESCE($2::date, (now() AT TIME ZONE h.timezone)::date) AS day, h.timezone AS tz FROM hotels h WHERE h.id = $1),
+    `WITH d AS (SELECT h.id, (now() AT TIME ZONE h.timezone)::date AS day, h.timezone AS tz FROM hotels h WHERE h.id = $1),
      jobs AS (
        SELECT c.staff_id, 'room' AS kind, extract(epoch FROM c.finished_at - c.started_at) / 60 AS minutes
          FROM hk_cleanings c, d WHERE c.hotel_id = d.id AND c.finished_at >= (d.day::timestamp AT TIME ZONE d.tz) AND c.finished_at < ((d.day + 1)::timestamp AT TIME ZONE d.tz)
@@ -290,7 +290,7 @@ export async function dailyReport(hotelId, day = null) {
        FROM staff st LEFT JOIN jobs j ON j.staff_id = st.id
       WHERE st.hotel_id = $1 AND st.role = 'housekeeping' GROUP BY st.id HAVING st.active OR count(j.*) > 0
       ORDER BY count(j.*) DESC, st.name`,
-    [hotelId, day],
+    [hotelId],
   );
   return rows;
 }

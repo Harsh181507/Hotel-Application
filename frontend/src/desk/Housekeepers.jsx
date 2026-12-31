@@ -3,19 +3,16 @@ import { useSocketEvents } from '../lib/useSocket.js';
 import { toast } from '../lib/toast.js';
 import { DutyButtons, ModeSwitch, PersonStatus } from './HkParts.jsx';
 
-// The report goes back 7 days; older cleaning records are deleted.
-const weekAgo = () => new Date(Date.now() - 7 * 864e5).toLocaleDateString('sv-SE');
 const minutes = (n) => (n === null ? '–' : n < 1 ? 'under 1 min' : `${n} min`);
 
-/** Who is on duty and what they have now, and the report of one day. Front desk and housekeeping manager. */
+/** Who is on duty and what they have now, and today's report. Front desk and housekeeping manager. */
 export default function Housekeepers({ call, socket, hk, onHk }) {
   const [people, setPeople] = useState(null);
   const [report, setReport] = useState([]);
-  const [day, setDay] = useState('');
   const load = useCallback(() => {
     call('/api/staff/housekeeping/staff').then((list) => setPeople([...list].sort((a, b) => a.name.localeCompare(b.name)))).catch(() => setPeople([]));
-    call(`/api/staff/housekeeping/report${day ? `?day=${day}` : ''}`).then(setReport).catch(() => setReport([]));
-  }, [call, day]);
+    call('/api/staff/housekeeping/report').then(setReport).catch(() => setReport([]));
+  }, [call]);
   useEffect(() => { load(); }, [load]);
   useSocketEvents(socket, { 'request:updated': load, 'room:updated': load, 'hk:changed': load, connect: load }, [load]);
 
@@ -51,10 +48,9 @@ export default function Housekeepers({ call, socket, hk, onHk }) {
 
       <div className="page-head report-head">
         <div>
-          <h2>Daily report</h2>
+          <h2>Today's report</h2>
           <p className="muted small">{total} job{total === 1 ? '' : 's'} done</p>
         </div>
-        <input className="input" type="date" aria-label="Day" min={weekAgo()} max={new Date().toLocaleDateString('sv-SE')} value={day || report[0]?.day || ''} onChange={(e) => setDay(e.target.value)} />
       </div>
       <div className="table-wrap">
         <table className="hk-report">
@@ -66,7 +62,7 @@ export default function Housekeepers({ call, socket, hk, onHk }) {
           </tbody>
         </table>
       </div>
-      <p className="muted small">Time per room: from “Start cleaning” to “Done cleaning”. Time per request: from “Accept” to “Done”. The report goes back 7 days.</p>
+      <p className="muted small">Time per room: from “Start cleaning” to “Done cleaning”. Time per request: from “Accept” to “Done”. Earlier days are in the “Housekeeping” tab of the Google Sheet.</p>
     </div>
   );
 }

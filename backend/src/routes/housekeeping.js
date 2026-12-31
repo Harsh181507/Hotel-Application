@@ -77,11 +77,12 @@ router.post('/rooms/:id/decline', requireRoles('housekeeping'), async (req, res)
   res.json({ ok: true });
 });
 
-// GET /api/staff/housekeeping/report?day=2026-10-14  -> jobs done and average minutes per housekeeper
+// GET /api/staff/housekeeping/report  -> today's jobs done and average minutes per housekeeper
+// Older records are deleted after 24 hours. Phone apps up to 1.7.6 still ask for another day: they get an empty list.
 router.get('/report', assigner, async (req, res) => {
   const { day } = z.object({ day: z.iso.date().optional() }).parse(req.query);
-  if (day && day < new Date(Date.now() - 8 * 864e5).toISOString().slice(0, 10)) throw new HttpError(404, 'Cleaning records are kept for 7 days.');
-  res.json(await dailyReport(req.user.hotelId, day ?? null));
+  const report = await dailyReport(req.user.hotelId);
+  res.json(!day || day === report[0]?.day ? report : []);
 });
 
 // POST /api/staff/housekeeping/rooms/:id/status  { status: dirty | cleaning | clean | ready }

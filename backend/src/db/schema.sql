@@ -550,7 +550,7 @@ ALTER TABLE hotels ADD COLUMN IF NOT EXISTS keep_records TEXT NOT NULL DEFAULT '
 ALTER TABLE hotels ALTER COLUMN keep_records SET DEFAULT '7d';
 UPDATE hotels SET keep_records = '7d' WHERE keep_records <> '7d';
 CREATE INDEX IF NOT EXISTS requests_stay ON requests (stay_id);
--- This history line is in the "Work history" tab of the hotel's sheet.
+-- This history line is in one of the work tabs of the hotel's sheet (lib/workTabs.js).
 ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS in_sheet BOOLEAN NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS activity_log_waiting ON activity_log (hotel_id, id) WHERE NOT in_sheet;
 

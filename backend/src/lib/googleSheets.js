@@ -95,11 +95,22 @@ export async function appendTo(id, header, rows, name = '') {
   await sheets('POST', `/values/${at}A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { values: first.values?.length ? rows : [header, ...rows] }, id);
 }
 
-/** Adds a tab after the others, unless it is there. */
-export async function addTab(id, name) {
+/** Adds the tabs that are missing after the others, with this heading in a first row that stays in view. Returns the names that were there. */
+export async function addTabs(id, names, header) {
   const book = await sheets('GET', '?fields=sheets.properties.title', null, id);
-  if (book.sheets.some((s) => s.properties.title === name)) return;
-  await sheets('POST', ':batchUpdate', { requests: [{ addSheet: { properties: { title: name } } }] }, id);
+  const there = book.sheets.map((s) => s.properties.title);
+  const missing = names.filter((name) => !there.includes(name));
+  if (missing.length) {
+    await sheets('POST', ':batchUpdate', { requests: missing.map((title) => ({ addSheet: { properties: { title, gridProperties: { rowCount: 1000, columnCount: 26, frozenRowCount: 1 } } } })) }, id);
+    await fillSheet(id, missing.map((name) => ({ range: `'${name}'!A1:${String.fromCharCode(64 + header.length)}1`, values: [header] })));
+  }
+  return there;
+}
+
+export async function renameTab(id, from, to) {
+  const book = await sheets('GET', '?fields=sheets.properties(sheetId,title)', null, id);
+  const tab = book.sheets.find((s) => s.properties.title === from);
+  if (tab) await sheets('POST', ':batchUpdate', { requests: [{ updateSheetProperties: { properties: { sheetId: tab.properties.sheetId, title: to }, fields: 'title' } }] }, id);
 }
 
 /** Reads ranges like "A2:O" of a hotel's sheet: a list of rows for each range. Numbers come as numbers. */

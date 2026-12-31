@@ -1,18 +1,19 @@
 // Every stay that has checked out is written to the hotel's own Google Sheet (Settings), one row
 // per stay. If the bill changes after that, a second row holds only the difference, so adding
 // up a column stays right. A row that fails is tried again, so nothing is lost while Google is down.
-// A second tab, "Work history", gets every line of the History page: who did what, and when.
+// The other tabs (Front desk, Kitchen, Housekeeping...) get every line of the History page: who did what, and when.
 import { query } from '../db/pool.js';
 import { CHANGED } from '../lib/sheetSales.js';
 import { BILL_TOTALS } from '../lib/billing-sql.js';
-import { addTab, appendTo, fillSheet, readSheet } from '../lib/googleSheets.js';
+import { addTabs, appendTo, fillSheet, readSheet, renameTab } from '../lib/googleSheets.js';
 import { AREAS } from '../lib/history.js';
+import { WORK_TABS, tabOf } from '../lib/workTabs.js';
 
 const BATCH = 100;
 const RETRY_MS = Number(process.env.HISTORY_RETRY_MS || 5 * 60_000);
 export const HISTORY_HEADER = ['Checked in', 'Checked out', 'Room', 'Guest name', 'Phone', 'Stay no.', 'Items', 'Items total', 'Discount', 'GST',
   'Bill total', 'Paid', 'Still due', 'Paid by', 'Status', 'UPI reference'];
-export const WORK_TAB = 'Work history';
+const OLD_TAB = 'Work history'; // up to December 2026 all lines were in this one tab
 const WORK_HEADER = ['Date and time', 'Room', 'Guest', 'Stay no.', 'Done by', 'What', 'Details', 'Part', 'Line no.'];
 const HOW = { cash: 'Cash', upi: 'UPI', card: 'Card', advance: 'Advance', other: 'Other' };
 
@@ -68,7 +69,7 @@ function rowOf(s, timezone, withRefs) {
 export async function headings(sheet) {
   const [[head = []]] = await readSheet(sheet, ['A1:P1']);
   const cell = (i) => String(head[i] ?? '').trim();
-  if (cell(0) === WORK_HEADER[0]) throw new Error(`The tab "${WORK_TAB}" is the first one in the sheet. Move the tab with the stays back to the first place.`);
+  if (cell(0) === WORK_HEADER[0]) throw new Error('The tab with the stays is not the first one in the sheet any more. Move it back to the first place.');
   const ok = HISTORY_HEADER.slice(0, 15).every((h, i) => cell(i) === h);
   if (ok && !cell(15)) await fillSheet(sheet, [{ range: 'P1', values: [[HISTORY_HEADER[15]]] }]);
   return { ok, refs: !head.length || (ok && ['', HISTORY_HEADER[15]].includes(cell(15))) };
@@ -99,9 +100,31 @@ async function save(hotelId) {
 
 const compared = new Set(); // sheets whose line numbers were compared since the app started
 
-/** The "Work history" tab: every line once, oldest first. */
+/** Adds rows (WORK_HEADER) at the bottom of the tabs they belong to. */
+async function addToTabs(sheet, rows, tab) {
+  for (const name of WORK_TABS) {
+    const own = rows.filter((r) => tab(r) === name);
+    for (let i = 0; i < own.length; i += 2000) await appendTo(sheet, WORK_HEADER, own.slice(i, i + 2000), name);
+  }
+}
+
+/** Makes the tabs, and sorts the lines of the old "Work history" tab into them. Returns the line numbers in the tabs. */
+async function openTabs(sheet) {
+  const there = await addTabs(sheet, WORK_TABS, WORK_HEADER);
+  const known = new Set((await readSheet(sheet, WORK_TABS.map((name) => `'${name}'!I2:I`))).flat().map((r) => Number(r[0])));
+  if (there.includes(OLD_TAB)) {
+    const [old] = await readSheet(sheet, [`'${OLD_TAB}'!A2:I`]);
+    const rows = old.filter((r) => r[5] && !known.has(Number(r[8])));
+    await addToTabs(sheet, rows, (r) => tabOf(String(r[7] ?? ''), String(r[5])));
+    rows.forEach((r) => known.add(Number(r[8])));
+    await renameTab(sheet, OLD_TAB, `${OLD_TAB} (old)`); // nothing in it is deleted; the new name says that it is done
+  }
+  return known;
+}
+
+/** One tab for each part of the hotel: every line once, oldest first. */
 async function saveWork(hotelId) {
-  let known; // lines that are in the tab already: the same sheet was connected again, or Google answered too late
+  let known; // lines that are in the tabs already: the same sheet was connected again, or Google answered too late
   let sheet;
   try {
     for (;;) {
@@ -109,26 +132,18 @@ async function saveWork(hotelId) {
       sheet = hotel?.sheet;
       if (!sheet) return;
       const { rows: lines } = await query(
-        `SELECT a.id::int AS id, a.created_at, a.stay_id, a.area, a.action, a.detail, a.by_guest, st.name AS staff, s.guest_name, r.number AS room
+        `SELECT a.id::int AS id, a.created_at, a.stay_id, a.area, a.action, a.detail, a.by_guest, st.name AS staff, st.role, s.guest_name, r.number AS room
            FROM activity_log a LEFT JOIN staff st ON st.id = a.staff_id LEFT JOIN stays s ON s.id = a.stay_id LEFT JOIN rooms r ON r.id = s.room_id
           WHERE a.hotel_id = $1 AND NOT ${LINE_SAVED} ORDER BY a.id LIMIT 1000`,
         [hotelId],
       );
       if (!lines.length) return;
-      if (!known) {
-        known = new Set();
-        if (!compared.has(sheet)) {
-          await addTab(sheet, WORK_TAB);
-          known = new Set((await readSheet(sheet, [`'${WORK_TAB}'!I2:I`]))[0].map((r) => Number(r[0])));
-        }
-      }
-      const fresh = lines.filter((l) => !known.has(l.id));
-      if (fresh.length) {
-        await appendTo(sheet, WORK_HEADER, fresh.map((l) => [
-          localTime(l.created_at, hotel.timezone), l.room ?? '', l.guest_name ?? '', l.stay_id ?? '', l.staff ?? (l.by_guest ? 'Guest' : ''),
-          l.action, l.detail, AREAS[l.area] ?? 'Guest', l.id,
-        ]), WORK_TAB);
-      }
+      known ??= compared.has(sheet) ? new Set() : await openTabs(sheet);
+      const roles = new Map(lines.map((l) => [l.id, l.role]));
+      await addToTabs(sheet, lines.filter((l) => !known.has(l.id)).map((l) => [
+        localTime(l.created_at, hotel.timezone), l.room ?? (l.area === 'housekeeping' && /^Room ([^,]+)/.exec(l.detail)?.[1] || ''), l.guest_name ?? '', l.stay_id ?? '',
+        l.staff ?? (l.by_guest ? 'Guest' : ''), l.action, l.detail, AREAS[l.area] ?? 'Guest', l.id,
+      ]), (r) => tabOf(r[7], r[5], roles.get(r[8])));
       await query(
         'UPDATE activity_log SET in_sheet = true WHERE id = ANY($1::bigint[]) AND EXISTS (SELECT 1 FROM hotels WHERE id = $2 AND history_sheet_id = $3)',
         [lines.map((l) => l.id), hotelId, sheet],
@@ -136,7 +151,7 @@ async function saveWork(hotelId) {
       compared.add(sheet);
     }
   } catch (err) {
-    compared.delete(sheet); // the tab is looked at again, and made again if somebody deleted it
+    compared.delete(sheet); // the tabs are looked at again, and made again if somebody deleted one
     throw err;
   }
 }

@@ -20,14 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -222,7 +219,7 @@ private val dayText = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 private fun done(n: Int, what: String, minutes: Int?) =
     "$n $what${if (n == 1) "" else "s"}" + when { minutes == null -> ""; minutes < 1 -> ", under 1 min each"; else -> ", $minutes min each" }
 
-/** Who is on duty and what they have now, and the report of one day. Front desk and housekeeping manager. */
+/** Who is on duty and what they have now, and today's report. Front desk and housekeeping manager. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HousekeepersScreen(onBack: (() -> Unit)? = null) {
@@ -231,16 +228,15 @@ fun HousekeepersScreen(onBack: (() -> Unit)? = null) {
     val (setup, setSetup) = rememberHkSetup()
     var people by remember { mutableStateOf<List<Housekeeper>?>(null) }
     var report by remember { mutableStateOf<List<HkReportLine>>(emptyList()) }
-    var day by remember { mutableStateOf<LocalDate?>(null) } // null = today, in the hotel's time zone
 
     suspend fun load() {
         people = runCatching { Api.get<List<Housekeeper>>("$HK/staff").sortedBy { it.name } }.getOrDefault(people ?: emptyList())
-        runCatching { Api.get<List<HkReportLine>>("$HK/report" + (day?.let { "?day=$it" } ?: "")) }.onSuccess { report = it }
+        runCatching { Api.get<List<HkReportLine>>("$HK/report") }.onSuccess { report = it }
     }
-    LaunchedEffect(day) { load() }
+    LaunchedEffect(Unit) { load() }
     OnLive("request:updated", "room:updated", "hk:changed") { load() }
 
-    val shown = day ?: report.firstOrNull()?.let { LocalDate.parse(it.day) } ?: LocalDate.now()
+    val today = report.firstOrNull()?.let { LocalDate.parse(it.day) } ?: LocalDate.now()
     Column(Modifier.fillMaxSize()) {
         StaffHeader("Housekeepers", onBack = onBack)
         val list = people ?: return@Column Loading()
@@ -272,12 +268,9 @@ fun HousekeepersScreen(onBack: (() -> Unit)? = null) {
             item {
                 Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Daily report", style = MaterialTheme.typography.titleLarge)
-                        Text("${shown.format(dayText)} · ${report.sumOf { it.rooms + it.requests }} done", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+                        Text("Today's report", style = MaterialTheme.typography.titleLarge)
+                        Text("${today.format(dayText)} · ${report.sumOf { it.rooms + it.requests }} done", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    // Older cleaning records are deleted.
-                    IconButton(onClick = { day = shown.minusDays(1) }, enabled = shown.isAfter(LocalDate.now().minusDays(7))) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Day before") }
-                    IconButton(onClick = { day = shown.plusDays(1).takeIf { it.isBefore(LocalDate.now()) } }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next day") }
                 }
             }
             items(report, key = { "report-${it.id}" }) { r ->

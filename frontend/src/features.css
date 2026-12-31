@@ -329,7 +329,6 @@
 .pick-bar > span { flex: 1; min-width: 200px; }
 .hk-person { flex-wrap: wrap; }
 .report-head { margin-top: 26px; align-items: center; }
-.report-head .input { width: auto; }
 .table-wrap { overflow-x: auto; }
 .hk-report { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .hk-report th, .hk-report td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }

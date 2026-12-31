@@ -1,7 +1,7 @@
 // Keeps the database small. Logins, menu, rooms and settings are never touched.
-//  tidy():     always on. What is only useful during a stay: order notes and routine history lines
-//              (24 hours after check-out), finished requests and cleaning records (7 days), unused photos.
-//              History lines go only after they are in the "Work history" tab of the hotel's sheet.
+//  tidy():     always on. What is only useful during a stay goes 24 hours after check-out: order notes,
+//              requests and routine history lines. Cleaning records go 24 hours after the cleaning. Unused photos too.
+//              History lines go only after they are in the tabs of the hotel's sheet.
 //  cleanUp():  finished stays older than hotels.keep_records (7 days for every hotel; Settings has no choice
 //              for it), with everything in them. Only stays that are found in the hotel's own Google Sheet
 //              at that moment, with the same bill, and with nothing left to pay.
@@ -24,10 +24,11 @@ export async function tidy() {
   await query(`UPDATE orders o SET note = '' FROM stays s WHERE s.id = o.stay_id AND o.note <> '' AND NOT s.active AND s.checked_out_at < now() - interval '24 hours'`);
   // "Checked in" always stays, so a stay is never without history (schema.sql would fill it in again).
   await query(`DELETE FROM activity_log a USING stays s WHERE s.id = a.stay_id AND NOT s.active AND s.checked_out_at < now() - interval '24 hours' AND a.in_sheet AND a.action ~ $1`, [ORDER_LINES]);
-  await query(`DELETE FROM activity_log a USING stays s WHERE s.id = a.stay_id AND NOT s.active AND s.checked_out_at < now() - interval '8 days' AND a.in_sheet AND a.action ~ $1`, [REQUEST_LINES]);
-  // One day more than the 7 the daily report shows, because a day starts in the hotel's own time zone.
-  await query(`DELETE FROM requests q USING stays s WHERE s.id = q.stay_id AND NOT s.active AND s.checked_out_at < now() - interval '8 days'`);
-  await query(`DELETE FROM hk_cleanings WHERE finished_at < now() - interval '8 days'`);
+  await query(`DELETE FROM activity_log a USING stays s WHERE s.id = a.stay_id AND NOT s.active AND s.checked_out_at < now() - interval '24 hours' AND a.in_sheet AND a.action ~ $1`, [REQUEST_LINES]);
+  await query(`DELETE FROM activity_log WHERE stay_id IS NULL AND area = 'housekeeping' AND in_sheet AND created_at < now() - interval '24 hours'`);
+  // Each request and cleaning also has its history line, which stays until it is in the sheet: nothing is lost here.
+  await query(`DELETE FROM requests q USING stays s WHERE s.id = q.stay_id AND NOT s.active AND s.checked_out_at < now() - interval '24 hours'`);
+  await query(`DELETE FROM hk_cleanings WHERE finished_at < now() - interval '24 hours'`);
   const { rows: gone } = await query(`DELETE FROM images i WHERE i.created_at < now() - interval '24 hours'
      AND NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.image_id = i.id) AND NOT EXISTS (SELECT 1 FROM hotels h WHERE h.payment_qr_image_id = i.id) RETURNING i.id`);
   gone.forEach((img) => forgetPhoto(img.id));

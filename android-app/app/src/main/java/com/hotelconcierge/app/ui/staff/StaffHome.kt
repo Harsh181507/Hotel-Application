@@ -274,7 +274,7 @@ private fun MoreScreen(session: Session.Staff, pendingPayments: Int, onOpen: (St
             add(MoreEntry("vehicles", "Vehicles", "Vehicle bookings, your cars and drivers", Icons.Outlined.DirectionsCar))
             add(MoreEntry("facilities", "Pool, gym & spa", "Slot bookings, timings and prices", Icons.Outlined.Pool))
             add(MoreEntry("menu", "Menu", "In-room dining items, prices and photos", Icons.AutoMirrored.Outlined.MenuBook))
-            add(MoreEntry("people", "Housekeepers", "Who is on duty, daily report", Icons.Outlined.CleaningServices))
+            add(MoreEntry("people", "Housekeepers", "Who is on duty, today's report", Icons.Outlined.CleaningServices))
             add(MoreEntry("answers", "Answers", "Wi-Fi, timings, nearby places (the autopilot uses these)", Icons.Outlined.RoomService))
         }
         if (session.role == "kitchen") add(MoreEntry("tables", "Table bookings", "Restaurant bookings for the day", Icons.Outlined.TableRestaurant))

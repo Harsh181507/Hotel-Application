@@ -27,7 +27,7 @@ export default function SheetCard({ call }) {
     <>
     <section className="settings-card">
       <h2>Google Sheet</h2>
-      <p className="muted">Every guest who checks out is saved in your own sheet: dates, room, name, phone, what was on the bill, GST, paid, still due and the UPI reference. A second tab, Work history, gets who did what and when. Do not delete this sheet: old stays are kept only here. If the bill changes later, a second row shows the difference.</p>
+      <p className="muted">Every guest who checks out is saved in your own sheet: dates, room, name, phone, what was on the bill, GST, paid, still due and the UPI reference. Who did what and when is in the other tabs: Front desk, Kitchen, Housekeeping, Maintenance, Bookings, Payments and Admin. Keep the names of the tabs, and the tab with the stays in the first place. Do not delete this sheet: old stays are kept only here. If the bill changes later, a second row shows the difference.</p>
       {!s.ready ? <p className="alert alert-info">Not ready yet. Please contact Signmozo to switch it on.</p> : (
         <>
           <ol className="sheet-steps">
