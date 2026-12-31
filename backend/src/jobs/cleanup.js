@@ -10,6 +10,7 @@ import { BILL_TOTALS } from '../lib/billing-sql.js';
 import { fillSheet, readSheet, sheetsEnabled } from '../lib/googleSheets.js';
 import { record } from '../lib/history.js';
 import { REQUEST_LABELS } from '../lib/requestTypes.js';
+import { forgetPhoto } from '../lib/photos.js';
 import { staysOf } from '../lib/sheetSales.js';
 import { HISTORY_HEADER, IN_SHEET, LINE_SAVED, REFS, WAYS, headings, historyError, localTime, newRefs, saveHotelHistory, waysText } from './historySheet.js';
 
@@ -27,8 +28,9 @@ export async function tidy() {
   // One day more than the 7 the daily report shows, because a day starts in the hotel's own time zone.
   await query(`DELETE FROM requests q USING stays s WHERE s.id = q.stay_id AND NOT s.active AND s.checked_out_at < now() - interval '8 days'`);
   await query(`DELETE FROM hk_cleanings WHERE finished_at < now() - interval '8 days'`);
-  await query(`DELETE FROM images i WHERE i.created_at < now() - interval '24 hours'
-     AND NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.image_id = i.id) AND NOT EXISTS (SELECT 1 FROM hotels h WHERE h.payment_qr_image_id = i.id)`);
+  const { rows: gone } = await query(`DELETE FROM images i WHERE i.created_at < now() - interval '24 hours'
+     AND NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.image_id = i.id) AND NOT EXISTS (SELECT 1 FROM hotels h WHERE h.payment_qr_image_id = i.id) RETURNING i.id`);
+  gone.forEach((img) => forgetPhoto(img.id));
 }
 
 // Nothing left to pay, nothing waiting to be checked, and saved exactly like this in the sheet.

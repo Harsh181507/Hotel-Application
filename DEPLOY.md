@@ -135,7 +135,7 @@ rest with the old records. Without a sheet they stay in the app.
 Always on, also without a sheet: order notes are deleted 24 hours after
 check-out, finished stays' requests after 8 days, cleaning records after 8
 days, and pictures no dish uses after 24 hours. The
-clean-up runs every hour (`CLEANUP_MS`).
+clean-up runs every 6 hours (`CLEANUP_MS`).
 
 ## 3e. Menu photos from Google Drive
 

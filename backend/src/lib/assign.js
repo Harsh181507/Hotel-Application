@@ -226,7 +226,7 @@ export async function handOverWaiting(hotelId) {
 const onFloor = (person, room) => Number(Boolean(room.floor) && person.floors.split(',').map((f) => f.trim()).includes(room.floor));
 
 /**
- * Runs with the late-work job (every 15 seconds).
+ * Runs with the late-work job (jobs/escalation.js).
  * 1. Manual, nobody chosen for 3 minutes: the best housekeeper on duty gets the job and the manager is told.
  * 2. Given to somebody who has not accepted for 3 minutes: the manager gets a red alert, that person is rung again.
  * After the hotel's own limit the front desk and admin are alerted as well (jobs/escalation.js).

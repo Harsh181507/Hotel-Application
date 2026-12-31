@@ -1,19 +1,20 @@
-// Guest data housekeeping, every RETENTION_CHECK_MS (default 1 minute):
+// Guest data housekeeping. Runs at most once a minute, and only after a change (lib/wake.js):
 //  1. Copies new or changed guests (name, phone, room, hotel) to Signmozo's
 //     Google Sheet. A row that fails is retried on the next run, so nothing
 //     is lost while Google or the network is down.
 //  2. Deletes each guest's chat CHAT_KEEP_HOURS (default 24) after checkout.
 //     Chats are temporary.
 //  3. Writes finished stays to each hotel's own Google Sheet (historySheet.js).
-//  4. Every CLEANUP_MS (default 1 hour): clears what is no longer needed (cleanup.js).
+//  4. Every CLEANUP_MS (default 6 hours): clears what is no longer needed (cleanup.js).
 import { query } from '../db/pool.js';
 import { appendRows, googleReady, sheetsEnabled } from '../lib/googleSheets.js';
 import { cleanUpAll, tidy } from './cleanup.js';
-import { saveAllHistory } from './historySheet.js';
+import { historyRetry, saveAllHistory } from './historySheet.js';
+import { startJob } from '../lib/wake.js';
 
-const INTERVAL_MS = Number(process.env.RETENTION_CHECK_MS || 60_000);
+const TEST_MS = Number(process.env.RETENTION_CHECK_MS || 0); // set only by the tests
 export const CHAT_KEEP_HOURS = Math.min(Math.max(Number(process.env.CHAT_KEEP_HOURS ?? 24), 1), 24 * 365);
-const CLEANUP_MS = Number(process.env.CLEANUP_MS || 60 * 60_000);
+const CLEANUP_MS = Number(process.env.CLEANUP_MS || 6 * 60 * 60_000);
 const BATCH = 200;
 
 export const backupStatus = { enabled: sheetsEnabled, lastSuccessAt: null, lastError: '', lastErrorAt: null };
@@ -62,28 +63,35 @@ export async function deleteOldChats() {
   return { stays: rows.length, messages: rows[0]?.messages ?? 0 };
 }
 
+/** Milliseconds until the next chat has to be deleted, or null. */
+async function nextChat() {
+  const { rows: [{ ms }] } = await query(
+    `SELECT extract(epoch FROM min(checked_out_at) + make_interval(hours => $1) - now()) * 1000 AS ms
+       FROM stays WHERE NOT active AND chat_deleted_at IS NULL`,
+    [CHAT_KEEP_HOURS],
+  );
+  return ms === null ? Infinity : (Number(ms) > 0 ? Math.ceil(Number(ms)) + 500 : 0);
+}
+
 export function startRetentionJob() {
   if (sheetsEnabled) console.log('[backup] guests are copied to the Google Sheet');
-  let running = false;
   let cleanAt = 0;
-  const run = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await backUpGuests().catch((err) => console.error('[backup]', err.message));
-      await deleteOldChats().catch((err) => console.error('[chat cleanup]', err.message));
-      if (googleReady) await saveAllHistory().catch((err) => console.error('[history sheet]', err.message));
-      if (Date.now() >= cleanAt) {
-        cleanAt = Date.now() + CLEANUP_MS;
-        await tidy().catch((err) => console.error('[clean-up]', err.message));
-        if (googleReady) await cleanUpAll().catch((err) => console.error('[old records]', err.message));
-      }
-    } finally {
-      running = false;
+  return startJob('guest data', async () => {
+    let next = Infinity;
+    const step = async (name, fn, retryMs = 60_000) => {
+      try { return await fn(); } catch (err) { console.error(`[${name}]`, err.message); next = Math.min(next, retryMs); return null; }
+    };
+    if (await step('backup', backUpGuests) === BATCH) next = 0; // more are waiting
+    await step('chat cleanup', deleteOldChats);
+    if (googleReady) {
+      await step('history sheet', saveAllHistory);
+      next = Math.min(next, historyRetry());
     }
-  };
-  const timer = setInterval(run, INTERVAL_MS);
-  timer.unref();
-  setTimeout(run, 5_000).unref();
-  return timer;
+    if (Date.now() >= cleanAt) {
+      cleanAt = Date.now() + CLEANUP_MS;
+      await step('clean-up', tidy);
+      if (googleReady) await step('old records', cleanUpAll);
+    }
+    return Math.min(next, cleanAt - Date.now(), await nextChat());
+  }, { gapMs: TEST_MS || 60_000, maxMs: TEST_MS || CLEANUP_MS });
 }

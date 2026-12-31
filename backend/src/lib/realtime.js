@@ -7,6 +7,7 @@
 //   hotel:<id>:member:<id>  -> one staff member's own devices
 //   hotel:<id>:all          -> every screen of a hotel (to cut a paused hotel off)
 import { HK_MANAGER } from './departments.js';
+import { changed } from './wake.js';
 
 let io = null;
 
@@ -20,16 +21,19 @@ export const hotelChannel = (hotelId) => `hotel:${hotelId}:all`;
 
 // Sends an event to both the guest and the hotel's front desk.
 export function emitToConversation(hotelId, stayId, event, data) {
+  changed();
   io?.to(stayChannel(stayId)).to(staffChannel(hotelId)).emit(event, data);
 }
 
 export function emitToStaff(hotelId, event, data) {
+  changed();
   io?.to(staffChannel(hotelId)).emit(event, data);
 }
 
 // Front desk + one department (+ optionally the guest). Socket.IO sends each
 // connected screen the event once even if it is in several of these rooms.
 export function emitOps(hotelId, dept, event, data, stayId = null) {
+  changed();
   if (!io) return;
   let target = io.to(staffChannel(hotelId));
   if (dept && dept !== 'reception') target = target.to(deptChannel(hotelId, dept));
@@ -39,6 +43,7 @@ export function emitOps(hotelId, dept, event, data, stayId = null) {
 
 // Exactly these people: the front desk, the housekeeping managers, a department, and/or some staff members.
 export function emitTo(hotelId, { desk = false, managers = false, dept = null, staffIds = [] }, event, data) {
+  changed();
   const channels = [
     desk && staffChannel(hotelId),
     managers && deptChannel(hotelId, HK_MANAGER),

@@ -94,6 +94,7 @@ See **[DEPLOY.md](DEPLOY.md)** for step-by-step Render instructions.
 | `npm test` | Logins, check-in, chat both ways, requests, check-out (11 checks) |
 | `npm run test:features` | Autopilot, department tasks and permissions, late alerts step by step, ordering, housekeeping (21 checks) |
 | `npm run test:housekeeping` | Housekeeping manager: Auto / Manual, giving jobs, handing back, 3-minute backup, report. Run it in `backend`, with the server started with `ESCALATION_INTERVAL_MS=1000` |
+| `npm run test:wake` | Background jobs: no constant checking of the database, alerts and subscription end still on time. Run it in `backend`; practice database only |
 | `npm run test:bookings` | Room bill with GST/discount/advance, UPI payments, table, vehicle and pool/gym/spa booking (31 checks) |
 | `npm run test:matcher` | The autopilot understands 31 real-style guest messages (English, Hinglish, Hindi, typos) |
 | `npm run test:load` | 50 guests chatting at the same time: speed, nothing lost, privacy between guests |

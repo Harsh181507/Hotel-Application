@@ -157,9 +157,13 @@ export function saveHotelHistory(hotelId) {
 
 export const historyError = (hotelId) => errors.get(hotelId)?.message;
 
+/** Milliseconds until a sheet that failed should be tried again. */
+export const historyRetry = () => (errors.size ? RETRY_MS : Infinity);
+
 /** Every hotel with a sheet; one that just failed waits 5 minutes. */
 export async function saveAllHistory(retryMs = RETRY_MS) {
   const { rows } = await query("SELECT id FROM hotels WHERE history_sheet_id <> ''");
+  for (const id of errors.keys()) if (!rows.some((h) => h.id === id)) errors.delete(id);
   for (const { id } of rows) {
     if (Date.now() - (errors.get(id)?.at ?? 0) >= retryMs) await saveHotelHistory(id);
   }

@@ -50,7 +50,9 @@ const shift = (days) => {
 };
 const addMonths = (iso, n) => {
   const d = new Date(`${iso}T00:00:00Z`);
+  const day = d.getUTCDate();
   d.setUTCMonth(d.getUTCMonth() + n);
+  if (d.getUTCDate() !== day) d.setUTCDate(0); // 31 January + 3 months = 30 April, like the database
   return d.toISOString().slice(0, 10);
 };
 

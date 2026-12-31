@@ -6,6 +6,8 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { config } from './config.js';
 import { query } from './db/pool.js';
+import { getPhoto } from './lib/photos.js';
+import { wakeAfterChanges } from './lib/wake.js';
 import authRoutes from './routes/auth.js';
 import guestRoutes from './routes/guest.js';
 import staffRoutes from './routes/staff.js';
@@ -46,18 +48,23 @@ export function createApp() {
   app.use('/api/staff/dining/images', express.json({ limit: '750kb' }));
   app.use(express.json({ limit: '50kb' }));
 
-  // Used by hosting platforms to check the server is alive.
+  app.use(wakeAfterChanges);
+
+  // Used by hosting platforms to check the server is alive, every few seconds.
+  // The database is asked at most every 5 minutes, but again at once after a failure.
+  let databaseOk = -Infinity;
   app.get('/health', async (_req, res) => {
-    await query('SELECT 1');
+    if (Date.now() - databaseOk > 5 * 60_000) {
+      await query('SELECT 1');
+      databaseOk = Date.now();
+    }
     res.json({ ok: true });
   });
 
   // Menu photos are public (they're shown on the guest menu) and never change.
   app.get('/api/images/:id', async (req, res) => {
     const imageId = Number(req.params.id);
-    const { rows: [img] } = Number.isInteger(imageId) && imageId > 0 && imageId < 2 ** 31
-      ? await query('SELECT mime, data FROM images WHERE id = $1', [imageId])
-      : { rows: [] };
+    const img = Number.isInteger(imageId) && imageId > 0 && imageId < 2 ** 31 ? await getPhoto(imageId) : null;
     if (!img) return res.status(404).json({ error: 'Not found' });
     res.set({ 'Content-Type': img.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Cross-Origin-Resource-Policy': 'cross-origin' });
     res.send(img.data);

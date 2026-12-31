@@ -11,6 +11,7 @@ import { requireRoles, requireStaff, userLimiter } from '../middleware/auth.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { record, recordWork } from '../lib/history.js';
 import { dishFinder, fetchPhoto, folderId, listPhotos } from '../lib/drivePhotos.js';
+import { forgetPhoto } from '../lib/photos.js';
 import { rupees } from '../lib/billing.js';
 import { editOrder, editOrderSchema, listOrders, ORDER_STATUSES, setOrderStatus } from '../lib/orders.js';
 
@@ -191,20 +192,23 @@ router.post('/items/:id/drive', desk, async (req, res) => {
   const itemId = id.parse(req.params.id);
   const { hotelId } = req.user;
   const { mime, data } = await fetchPhoto(z.object({ photo: photoId }).parse(req.body).photo);
-  res.json(await transaction(async (db) => {
+  let gone = [];
+  const item = await transaction(async (db) => {
     const { rows: [old] } = await db.query('SELECT name, image_id FROM menu_items WHERE id = $1 AND hotel_id = $2 FOR UPDATE', [itemId, hotelId]);
     if (!old) throw notFound('Menu item not found');
     const { rows: [img] } = await db.query('INSERT INTO images (hotel_id, mime, data) VALUES ($1, $2, $3) RETURNING id', [hotelId, mime, data]);
-    const { rows: [item] } = await db.query(`UPDATE menu_items SET image_id = $2 WHERE id = $1 RETURNING ${ITEM_COLUMNS}`, [itemId, img.id]);
+    const { rows: [changed] } = await db.query(`UPDATE menu_items SET image_id = $2 WHERE id = $1 RETURNING ${ITEM_COLUMNS}`, [itemId, img.id]);
     // The replaced photo goes, unless something else still shows it.
-    await db.query(
+    ({ rows: gone } = await db.query(
       `DELETE FROM images WHERE id = $1 AND hotel_id = $2
-         AND NOT EXISTS (SELECT 1 FROM menu_items WHERE image_id = $1) AND NOT EXISTS (SELECT 1 FROM hotels WHERE payment_qr_image_id = $1)`,
+         AND NOT EXISTS (SELECT 1 FROM menu_items WHERE image_id = $1) AND NOT EXISTS (SELECT 1 FROM hotels WHERE payment_qr_image_id = $1) RETURNING id`,
       [old.image_id, hotelId],
-    );
+    ));
     await record({ db, hotelId, staffId: req.user.id, area: 'menu', action: 'Dish photo changed', detail: `${old.name}, from Google Drive` });
-    return item;
-  }));
+    return changed;
+  });
+  gone.forEach((img) => forgetPhoto(img.id));
+  res.json(item);
 });
 
 // ---------- Orders (kitchen screen) ----------
