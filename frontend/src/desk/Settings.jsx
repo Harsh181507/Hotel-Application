@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Bot, ImagePlus, Moon, PowerOff, Trash2 } from 'lucide-react';
-import { imageUrl } from '../lib/api.js';
+import { Bot, Moon, PowerOff } from 'lucide-react';
 import { toast } from '../lib/toast.js';
 import Field from '../components/Field.jsx';
 import UpiQr from '../components/UpiQr.jsx';
-import { shrinkImage } from './MenuEditor.jsx';
 import SheetCard from './SheetCard.jsx';
 
 const MODES = [
@@ -19,7 +17,6 @@ const UPI_ID = /^[\w.-]{2,}@[a-zA-Z0-9.-]{2,}$/;
 export default function Settings({ call }) {
   const [s, setS] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
   useEffect(() => { call('/api/staff/settings').then(setS).catch(() => {}); }, [call]);
   if (!s) return <div className="page"><div className="chat-empty"><span className="spinner" /></div></div>;
   const set = (k, v) => setS((x) => ({ ...x, [k]: v }));
@@ -45,20 +42,6 @@ export default function Settings({ call }) {
       toast(err.message, 'error');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const uploadQr = async (file) => {
-    if (!file) return;
-    setUploading(true);
-    try {
-      const img = await call('/api/staff/dining/images', { method: 'POST', body: { dataUrl: await shrinkImage(file, 1000, 0.85) } });
-      set('payment_qr_image_id', img.id);
-      toast('QR picture added. Press "Save settings" to use it.', 'success');
-    } catch (err) {
-      toast(err.message, 'error');
-    } finally {
-      setUploading(false);
     }
   };
 
@@ -110,7 +93,7 @@ export default function Settings({ call }) {
 
       <section className="settings-card">
         <h2>Payments</h2>
-        <p className="muted small">Type your UPI ID and the app makes the QR for you, with the exact bill amount. Guests scan it or tap a button to open GPay, PhonePe or Paytm. You then confirm the money in <strong>Bills</strong>, where you also record cash and card. It goes straight to your account; no fees.</p>
+        <p className="muted small">Type your UPI ID and the app makes the QR for you. Guests scan it or tap a button to open GPay, PhonePe or Paytm. The amount and a note with their room number, such as “Room 101 - 2 Tea”, are filled in for them. You then confirm the money in <strong>Bills</strong>, where you also record cash and card. It goes straight to your account; no fees.</p>
         <div className="row-2">
           <Field label="UPI ID" hint="You can find it in GPay, PhonePe or Paytm under your profile.">
             <input className="input" value={s.upi_id} onChange={(e) => set('upi_id', e.target.value.trim())} placeholder="hotelname@okaxis" maxLength={100} autoCapitalize="none" spellCheck={false} />
@@ -122,21 +105,11 @@ export default function Settings({ call }) {
         {UPI_ID.test(s.upi_id) ? (
           <details className="pay-try">
             <summary>Try it: show a ₹1 test QR</summary>
-            <UpiQr payment={{ upiId: s.upi_id, payeeName: s.payee_name || s.name }} amount={100} note="Test" />
+            <UpiQr payment={{ upiId: s.upi_id, payeeName: s.payee_name || s.name }} amount={100} note="Room 101 - Test" />
             <p className="muted small">Scan it and check that your account name appears.</p>
           </details>
         ) : (
-          <div className="photo-picker">
-            {s.payment_qr_image_id ? <img src={imageUrl(s.payment_qr_image_id)} alt="Your UPI QR code" /> : <div className="menu-row-noimg"><ImagePlus size={22} /></div>}
-            <div className="stack">
-              <label className="btn btn-secondary btn-sm">
-                {uploading ? <span className="spinner" /> : <><ImagePlus size={14} /> {s.payment_qr_image_id ? 'Change QR picture' : 'Or upload a QR picture'}</>}
-                <input type="file" accept="image/*" hidden onChange={(e) => uploadQr(e.target.files?.[0])} />
-              </label>
-              {s.payment_qr_image_id && <button type="button" className="btn btn-ghost btn-sm" onClick={() => set('payment_qr_image_id', null)}><Trash2 size={14} /> Remove</button>}
-              <span className="muted small">Only used while there is no UPI ID. With a picture, guests must type the amount themselves.</span>
-            </div>
-          </div>
+          <p className="alert alert-info">{s.upi_id ? 'This UPI ID is not complete. It looks like hotelname@okaxis.' : 'Add your UPI ID so guests can pay from their phone. Until then they are asked to pay at the front desk.'}</p>
         )}
         <Field label="GSTIN (printed on bills, optional)">
           <input className="input" value={s.gstin} onChange={(e) => set('gstin', e.target.value.toUpperCase())} maxLength={15} placeholder="15 letters and digits" />

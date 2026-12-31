@@ -45,8 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -54,7 +52,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.hotelconcierge.app.data.Api
 import com.hotelconcierge.app.data.GuestInfo
 import com.hotelconcierge.app.data.Live
@@ -193,13 +190,7 @@ private fun PaySheet(
             if (payment.upiId.isNotBlank()) {
                 Text("or scan from another phone", color = HC.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
                 UpiQr(payment, paying.amountPaise, paying.note, Modifier.align(Alignment.CenterHorizontally))
-            } else payment.qrImageId?.let { id ->
-                Text("Scan this QR with any UPI app and enter ${rupees(paying.amountPaise)}:", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
-                AsyncImage(
-                    model = imageUrl(session.server, id), contentDescription = "UPI QR code of ${payment.payeeName}", contentScale = ContentScale.Fit,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).size(230.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
-                        .border(1.dp, HC.Border, RoundedCornerShape(16.dp)).padding(8.dp),
-                )
+                Text("The amount and your room number are filled in for you.", color = HC.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
             if (payment.upiId.isNotBlank()) {
                 Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {

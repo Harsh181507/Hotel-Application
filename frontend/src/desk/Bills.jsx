@@ -46,7 +46,7 @@ function PendingPayment({ p, call, onDone, showRoom = true }) {
       <div>
         <strong>{rupees(p.amountPaise)} by UPI{showRoom ? ` · Room ${p.roomNumber}` : ''}</strong>
         <span className="small">{showRoom ? p.guestName : 'The guest'} says they paid · {ago(p.createdAt)}{p.utr ? ` · UPI ref ${p.utr}` : ''}</span>
-        <span className="muted small">Check that {rupees(p.amountPaise)} arrived in your UPI app or bank, then confirm.</span>
+        <span className="muted small">Check that {rupees(p.amountPaise)} arrived in your UPI app or bank with the note “Room {p.roomNumber}”, then confirm.</span>
       </div>
       <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => decide(true)}><Check size={14} /> Received</button>
       <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => decide(false)}><X size={14} /> Not received</button>
@@ -187,7 +187,7 @@ function BillDetail({ call, socket }) {
         <button className="btn btn-ghost" onClick={() => setModal('advance')}><Plus size={16} /> Advance paid</button>
       </div>
 
-      {pending.map((p) => <PendingPayment key={p.id} p={p} call={call} onDone={load} showRoom={false} />)}
+      {pending.map((p) => <PendingPayment key={p.id} p={{ ...p, roomNumber: stay.roomNumber }} call={call} onDone={load} showRoom={false} />)}
 
       <div className="bill-columns">
         <div>

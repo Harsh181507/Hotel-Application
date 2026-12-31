@@ -34,6 +34,7 @@ function Landing() {
   return (
     <div className="center-screen">
       <div className="card auth-card">
+        <img className="logo" src="/favicon.svg" alt="" width="72" height="72" />
         <div className="brand brand-lg">Hotel Concierge</div>
         <p className="eyebrow">by Signmozo</p>
         <div className="landing-row">

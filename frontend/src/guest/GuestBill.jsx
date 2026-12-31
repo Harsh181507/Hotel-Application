@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Copy, Download, Receipt, Smartphone, Wallet } from 'lucide-react';
-import { imageUrl } from '../lib/api.js';
+import { CheckCircle2, Copy, Receipt, Smartphone, Wallet } from 'lucide-react';
 import { rupees } from '../lib/money.js';
 import { useSocketEvents } from '../lib/useSocket.js';
 import { CHARGE_KIND, PAY_STATUS, PAYMENT_METHOD, roomNote, upiLink } from '../lib/booking.js';
@@ -143,7 +142,7 @@ function PaySheet({ call, payment, amount, chargeIds, whole, note, onClose, onSe
   return (
     <Modal title={`Pay ${rupees(amount)}`} onClose={onClose}>
       <div className="pay-sheet">
-        {payment.upiId && onPhone && (
+        {onPhone && (
           <>
             <a className="btn btn-primary btn-block btn-lg" href={upiLink(payment, amount, note)}>
               <Smartphone size={18} /> Pay {rupees(amount)} in my UPI app
@@ -151,23 +150,12 @@ function PaySheet({ call, payment, amount, chargeIds, whole, note, onClose, onSe
             <p className="pay-or">or scan from another phone</p>
           </>
         )}
-        {payment.upiId ? (
-          <UpiQr payment={payment} amount={amount} note={note} />
-        ) : (
-          <div className="pay-qr">
-            <img src={imageUrl(payment.qrImageId)} alt={`UPI QR code of ${payment.payeeName}`} />
-            <span className="muted small">Scan with any UPI app and enter {rupees(amount)}</span>
-            <a className="btn btn-ghost btn-sm" href={imageUrl(payment.qrImageId)} download={`pay-${payment.payeeName}.jpg`}>
-              <Download size={14} /> Save QR (to pay from this phone)
-            </a>
-          </div>
-        )}
-        {payment.upiId && (
-          <div className="pay-upi">
-            <span>{payment.payeeName} · <strong>{payment.upiId}</strong></span>
-            <button type="button" className="icon-btn" onClick={copyUpi} aria-label="Copy UPI ID"><Copy size={16} /></button>
-          </div>
-        )}
+        <UpiQr payment={payment} amount={amount} note={note} />
+        <p className="muted small pay-cash">The amount and your room number are filled in for you.</p>
+        <div className="pay-upi">
+          <span>{payment.payeeName} · <strong>{payment.upiId}</strong></span>
+          <button type="button" className="icon-btn" onClick={copyUpi} aria-label="Copy UPI ID"><Copy size={16} /></button>
+        </div>
         {error && <p className="alert alert-error">{error}</p>}
         <div className="pay-done">
           <p>Paid? Tap below so the front desk can check it and mark your bill paid.</p>

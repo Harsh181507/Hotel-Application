@@ -24,6 +24,7 @@ export default function GuestApp() {
     return (
       <div className="center-screen">
         <div className="card auth-card">
+          <img className="logo" src="/favicon.svg" alt="" width="72" height="72" />
           <div className="brand brand-lg">Hotel Concierge</div>
           <p className="eyebrow">by Signmozo</p>
           <div className="landing-row"><QrCode size={22} /><p>Please scan the QR code placed in your room to open the concierge.</p></div>

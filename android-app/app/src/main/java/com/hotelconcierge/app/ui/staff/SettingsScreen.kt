@@ -46,21 +46,6 @@ import com.hotelconcierge.app.ui.common.Loading
 import com.hotelconcierge.app.ui.common.PrimaryButton
 import com.hotelconcierge.app.ui.common.SectionLabel
 import com.hotelconcierge.app.ui.theme.HC
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.outlined.AddAPhoto
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import coil3.compose.AsyncImage
-import com.hotelconcierge.app.data.SessionStore
-import com.hotelconcierge.app.data.UploadedImage
-import com.hotelconcierge.app.ui.common.SecondaryButton
-import com.hotelconcierge.app.ui.guest.imageUrl
 import com.hotelconcierge.app.ui.pct
 import kotlinx.coroutines.launch
 
@@ -79,8 +64,6 @@ private val TIME = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
 fun SettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val toast = rememberToast()
-    val context = LocalContext.current
-    val server = SessionStore.session.value?.server.orEmpty()
     var loaded by remember { mutableStateOf<HotelSettings?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -101,7 +84,6 @@ fun SettingsScreen(onBack: () -> Unit) {
         var finish by remember { mutableStateOf(s.finishAfterMinutes.toString()) }
         var inspection by remember { mutableStateOf(s.requireInspection) }
         var showName by remember { mutableStateOf(s.hkShowName) }
-        var qrId by remember { mutableStateOf(s.paymentQrImageId) }
         var upiId by remember { mutableStateOf(s.upiId) }
         var payee by remember { mutableStateOf(s.payeeName) }
         var gstin by remember { mutableStateOf(s.gstin) }
@@ -111,19 +93,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         var restOpen by remember { mutableStateOf(s.restaurantOpen) }
         var restClose by remember { mutableStateOf(s.restaurantClose) }
         var holdMinutes by remember { mutableStateOf(s.tableBookingMinutes.toString()) }
-        var uploading by remember { mutableStateOf(false) }
         var saving by remember { mutableStateOf(false) }
-        val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            if (uri == null) return@rememberLauncherForActivityResult
-            scope.launch {
-                uploading = true
-                runCatching { Api.post<UploadedImage>("/api/staff/dining/images", jsonOf("dataUrl" to photoDataUrl(context, uri, maxSide = 900))) }
-                    .onSuccess { qrId = it.id; toast("QR picture added. Tap Save settings to use it.") }
-                    .onFailure { toast(it.message ?: "Upload failed") }
-                uploading = false
-            }
-        }
-
         val minutes = escalate.toIntOrNull()
         val finishMinutes = finish.toIntOrNull()
         val taxes = listOf(taxFood, taxVehicle, taxOther).map { it.ifBlank { "0" }.toDoubleOrNull() }
@@ -191,34 +161,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel("Payments")
                     Text(
-                        "Type your UPI ID and the app makes the QR with the exact bill amount. Guests scan it or open their UPI app with one tap. You confirm the money in Bills, where you also record cash and card. It goes straight to your account; no fees.",
+                        "Type your UPI ID and the app makes the QR. Guests scan it or open their UPI app with one tap; the amount and a note with their room number are filled in for them. You confirm the money in Bills, where you also record cash and card. It goes straight to your account; no fees.",
                         color = HC.Muted, style = MaterialTheme.typography.bodySmall,
                     )
                     Field(upiId, { upiId = it.trim().take(100) }, "UPI ID", placeholder = "hotelname@okaxis", supporting = "You can find it in GPay, PhonePe or Paytm under your profile.")
                     Field(payee, { payee = it.take(100) }, "Name on the account", placeholder = name)
-                    if (upiId.isBlank()) {
-                        Text("No UPI ID? You can upload a QR picture instead. Guests then type the amount themselves.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val id = qrId
-                            if (id != null) {
-                                AsyncImage(
-                                    imageUrl(server, id), "Your UPI QR code",
-                                    Modifier.size(96.dp).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White), contentScale = ContentScale.Fit,
-                                )
-                            } else {
-                                Icon(Icons.Outlined.AddAPhoto, null, Modifier.size(48.dp), tint = HC.Muted)
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SecondaryButton(
-                                    if (uploading) "Uploading…" else if (id == null) "Upload UPI QR" else "Change QR",
-                                    { pickQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                    icon = Icons.Outlined.AddAPhoto, enabled = !uploading,
-                                )
-                                if (id != null) SecondaryButton("Remove", { qrId = null }, icon = Icons.Outlined.Delete)
-                            }
-                        }
-                    }
+                    if (upiId.isBlank()) Text("Until you add it, guests are asked to pay at the front desk.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
                     Field(gstin, { gstin = it.uppercase().filter(Char::isLetterOrDigit).take(15) }, "GSTIN (printed on bills, optional)")
                     Text("GST added to the bill (%)", style = MaterialTheme.typography.labelMedium, color = HC.Muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -271,7 +219,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             jsonOf(
                                 "name" to name.trim(), "autopilot_mode" to mode, "night_start" to nightStart, "night_end" to nightEnd,
                                 "timezone" to timezone.trim(), "escalate_after_minutes" to minutes, "finish_after_minutes" to finishMinutes, "require_inspection" to inspection, "hk_show_name" to showName,
-                                "payment_qr_image_id" to qrId, "upi_id" to upiId, "payee_name" to payee.trim(), "gstin" to gstin,
+                                "upi_id" to upiId, "payee_name" to payee.trim(), "gstin" to gstin,
                                 "tax_food_pct" to taxes[0], "tax_vehicle_pct" to taxes[1], "tax_other_pct" to taxes[2],
                                 "restaurant_open" to restOpen, "restaurant_close" to restClose, "table_booking_minutes" to hold,
                             ),

@@ -123,7 +123,7 @@ private fun PendingPaymentCard(p: PendingPayment, showRoom: Boolean = true, onDo
         Column(Modifier.background(HC.AmberSoft).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${rupees(p.amountPaise)} by UPI${if (showRoom) " · Room ${p.roomNumber}" else ""}", fontWeight = FontWeight.Bold)
             Text("${if (showRoom) p.guestName else "The guest"} says they paid · ${timeAgo(p.createdAt)}${if (p.utr.isBlank()) "" else " · UPI ref ${p.utr}"}", style = MaterialTheme.typography.bodySmall)
-            Text("Check that ${rupees(p.amountPaise)} arrived in your UPI app or bank, then confirm.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
+            Text("Check that ${rupees(p.amountPaise)} arrived in your UPI app or bank with the note “Room ${p.roomNumber}”, then confirm.", color = HC.Muted, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                 SmallButton("Received", { decide(true) }, Icons.Outlined.Check, primary = true)
                 SmallButton("Not received", { rejecting = true }, Icons.Outlined.Close)

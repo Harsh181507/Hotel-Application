@@ -60,6 +60,7 @@ function DeskLogin({ onLogin, notice }) {
   return (
     <div className="center-screen">
       <form className="card auth-card" onSubmit={submit}>
+        <img className="logo" src="/favicon.svg" alt="" width="72" height="72" />
         <div className="brand brand-lg">Hotel Concierge</div>
         <p className="eyebrow">Staff login · by Signmozo</p>
         {notice && <p className="alert alert-info">{notice}</p>}

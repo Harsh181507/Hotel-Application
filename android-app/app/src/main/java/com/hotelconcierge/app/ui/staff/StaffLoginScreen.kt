@@ -1,5 +1,8 @@
 package com.hotelconcierge.app.ui.staff
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.hotelconcierge.app.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,6 +73,8 @@ fun StaffLoginScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.Center) {
         HcCard {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(painterResource(R.drawable.logo), null, Modifier.size(72.dp))
+                Spacer(Modifier.height(14.dp))
                 Text("Hotel Concierge", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
                 Text("STAFF LOGIN · BY SIGNMOZO", style = MaterialTheme.typography.labelMedium, color = HC.Muted)
                 Spacer(Modifier.height(20.dp))

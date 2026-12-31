@@ -372,13 +372,13 @@ export async function decidePayment({ hotelId, paymentId, staffId, confirm, note
   return payment;
 }
 
-/** Shown to guests on the Bill screen: how to pay. */
+/** Shown to guests on the Bill screen: how to pay. Only with a UPI ID, so the amount and room are always filled in for them. */
 export async function paymentInfo(hotelId) {
-  const { rows: [hotel] } = await query('SELECT payment_qr_image_id, upi_id, payee_name, name FROM hotels WHERE id = $1', [hotelId]);
+  const { rows: [hotel] } = await query('SELECT upi_id, payee_name, name FROM hotels WHERE id = $1', [hotelId]);
   return {
-    qrImageId: hotel.payment_qr_image_id,
+    qrImageId: null, // a fixed QR picture made guests type the amount; phone apps up to 1.7.1 still look for it
     upiId: hotel.upi_id,
     payeeName: hotel.payee_name || hotel.name,
-    ready: Boolean(hotel.payment_qr_image_id || hotel.upi_id),
+    ready: Boolean(hotel.upi_id),
   };
 }

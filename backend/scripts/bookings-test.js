@@ -87,7 +87,10 @@ try {
   assert.equal(info.taxes.foodPct, 5);
   assert.equal(info.payment.ready, true);
   assert.equal(info.payment.upiId, 'testhotel@okaxis');
-  assert.equal(info.payment.qrImageId, qr.id);
+  assert.equal(info.payment.qrImageId, null);
+  await ok('PUT', '/api/staff/settings', { token: admin, body: { upi_id: '' } });
+  assert.equal((await ok('GET', '/api/guest/info', { token: guest })).payment.ready, false, 'a QR picture alone is not enough: the guest would have to type the amount');
+  await ok('PUT', '/api/staff/settings', { token: admin, body: { upi_id: 'testhotel@okaxis' } });
   step(`guest checked into room ${room.number}; guest sees taxes and how to pay`);
   const tomorrow = addDays(info.today, 1);
 

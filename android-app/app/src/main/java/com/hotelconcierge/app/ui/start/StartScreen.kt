@@ -1,5 +1,6 @@
 package com.hotelconcierge.app.ui.start
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,8 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.hotelconcierge.app.R
 import com.hotelconcierge.app.data.SessionStore
 import com.hotelconcierge.app.ui.common.HcCard
 import com.hotelconcierge.app.ui.common.InfoText
@@ -43,9 +46,7 @@ fun StartScreen(onGuest: () -> Unit, onStaff: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)).background(HC.Green), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.RoomService, null, tint = HC.Bg, modifier = Modifier.size(46.dp))
-        }
+        Image(painterResource(R.drawable.logo), null, Modifier.size(92.dp))
         Spacer(Modifier.height(18.dp))
         Text("Hotel Concierge", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
         Text("by Signmozo", style = MaterialTheme.typography.labelMedium, color = HC.Muted, textAlign = TextAlign.Center)
