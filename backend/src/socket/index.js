@@ -15,6 +15,7 @@ import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { authenticate } from '../lib/tokens.js';
 import { deptChannel, hotelChannel, memberChannel, setIo, staffChannel, stayChannel } from '../lib/realtime.js';
+import { countRequest } from '../lib/usage.js';
 import { departmentOf, HK_MANAGER } from '../lib/departments.js';
 
 export async function attachSocket(httpServer) {
@@ -35,6 +36,7 @@ export async function attachSocket(httpServer) {
   io.use(async (socket, next) => {
     try {
       socket.data.user = await authenticate(socket.handshake.auth?.token);
+      countRequest(socket.data.user.hotelId);
       next();
     } catch (err) {
       next(new Error(err.message || 'Unauthorized'));

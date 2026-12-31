@@ -3,6 +3,7 @@ import http from 'node:http';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { createApp } from './app.js';
+import { saveCounts } from './lib/usage.js';
 import { attachSocket } from './socket/index.js';
 import { startEscalationJob } from './jobs/escalation.js';
 import { startSubscriptionJob } from './jobs/subscriptions.js';
@@ -22,7 +23,8 @@ startRetentionJob();
 function shutdown(signal) {
   console.log(`${signal} received, shutting down...`);
   io.close();
-  server.close(() => pool.end().then(() => process.exit(0)));
+  const saved = saveCounts().catch((err) => console.error('Could not save the request counts:', err.message));
+  server.close(() => saved.then(saveCounts).catch(() => {}).then(() => pool.end()).then(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10_000).unref();
 }
 process.on('SIGTERM', shutdown);

@@ -15,6 +15,7 @@ import { disconnectHotel, endStaffSessions } from '../lib/realtime.js';
 import { GRACE_DAYS, HOTEL_ACTIVE, HOTEL_TODAY, STAFF_BLOCKED, statusOf } from '../lib/subscription.js';
 import { backupStatus, CHAT_KEEP_HOURS } from '../jobs/retention.js';
 import { serviceAccountEmail } from '../lib/googleSheets.js';
+import { readCounts } from '../lib/usage.js';
 
 const router = Router();
 
@@ -105,11 +106,13 @@ const enforce = (hotel) => { if (!hotel.active) disconnectHotel(hotel.id, STAFF_
 // GET /api/owner/hotels
 router.get('/hotels', async (_req, res) => {
   const { rows } = await query(`${HOTEL_SELECT} ORDER BY h.name, h.id`);
+  const usage = await readCounts();
   const { rows: [{ pending }] } = await query('SELECT count(*)::int AS pending FROM stays WHERE backed_up_at IS NULL');
   res.json({
     graceDays: GRACE_DAYS,
     canSetLogin: true,
-    hotels: rows.map(shape),
+    // Requests of each hotel, this month and the last one, for Signmozo's calculations.
+    hotels: rows.map((r) => ({ ...shape(r), usage: { ...usage(r.id), rooms: r.rooms } })),
     // Guest list copy in Google Sheets (jobs/retention.js).
     backup: { ...backupStatus, pending, serviceAccount: serviceAccountEmail, chatKeepHours: CHAT_KEEP_HOURS },
   });

@@ -11,6 +11,7 @@ import { getBill } from './lib/billing.js';
 import { stayOfBillPath } from './lib/billlink.js';
 import { billPdf } from './lib/billpdf.js';
 import { getPhoto } from './lib/photos.js';
+import { countRequests } from './lib/usage.js';
 import { wakeAfterChanges } from './lib/wake.js';
 import authRoutes from './routes/auth.js';
 import guestRoutes from './routes/guest.js';
@@ -35,6 +36,7 @@ export function createApp() {
   // Behind a hosting proxy (Render, Railway, Nginx...) this makes req.ip the
   // real visitor IP, which the login rate limiter relies on.
   app.set('trust proxy', 1);
+  app.use(countRequests);
 
   app.use(helmet({
     contentSecurityPolicy: {
@@ -70,6 +72,7 @@ export function createApp() {
     const imageId = Number(req.params.id);
     const img = Number.isInteger(imageId) && imageId > 0 && imageId < 2 ** 31 ? await getPhoto(imageId) : null;
     if (!img) return res.status(404).json({ error: 'Not found' });
+    res.locals.hotelId = img.hotel_id;
     res.set({ 'Content-Type': img.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Cross-Origin-Resource-Policy': 'cross-origin' });
     res.send(img.data);
   });
@@ -78,6 +81,7 @@ export function createApp() {
   app.get('/bill/:code', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false }), async (req, res) => {
     const stayId = stayOfBillPath(req.path);
     const { rows: [stay] } = stayId ? await query('SELECT hotel_id FROM stays WHERE id = $1', [stayId]) : { rows: [] };
+    res.locals.hotelId = stay?.hotel_id;
     const bill = stay && await getBill(stay.hotel_id, stayId);
     res.set({ 'X-Robots-Tag': 'noindex', 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' });
     if (!bill?.pdf) return res.status(404).type('text/plain').send('This bill is no longer online. Please ask the hotel for a copy.');

@@ -570,6 +570,15 @@ BEGIN
   END LOOP;
 END $$;
 
+-- ---------- Requests of each hotel, by month (lib/usage.js) ----------
+CREATE TABLE IF NOT EXISTS request_counts (
+  hotel_id INTEGER NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+  month    TEXT NOT NULL,
+  requests BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (hotel_id, month)
+);
+ALTER TABLE request_counts ENABLE ROW LEVEL SECURITY;
+
 -- ---------- Printed on bills ----------
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
 ALTER TABLE hotels ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';

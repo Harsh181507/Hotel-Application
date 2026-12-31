@@ -97,6 +97,7 @@ See **[DEPLOY.md](DEPLOY.md)** for step-by-step Render instructions.
 | `npm run test:housekeeping` | Housekeeping manager: Auto / Manual, giving jobs, handing back, 3-minute backup, report. Run it in `backend`, with the server started with `ESCALATION_INTERVAL_MS=1000` |
 | `npm run test:wake` | Background jobs: no constant checking of the database, alerts and subscription end still on time. Run it in `backend`; practice database only |
 | `npm run test:start` | The combined list request gives every role exactly its own lists. Run it in `backend` |
+| `npm run test:usage` | Requests of each hotel are counted. Run it in `backend` with OWNER_PASSWORD |
 | `npm run test:billshare` | Bill on WhatsApp: PDF, private link and message. Run it in `backend` |
 | `npm run test:bookings` | Room bill with GST/discount/advance, UPI payments, table, vehicle and pool/gym/spa booking (31 checks) |
 | `npm run test:matcher` | The autopilot understands 31 real-style guest messages (English, Hinglish, Hindi, typos) |

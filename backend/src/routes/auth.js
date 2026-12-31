@@ -25,6 +25,7 @@ router.post('/staff/login', staffLoginLimiter, async (req, res) => {
       WHERE s.email = $1 AND s.active`,
     [email],
   );
+  res.locals.hotelId = staff?.hotel_id; // for counting requests (lib/usage.js)
   if (!staff || !(await bcrypt.compare(password, staff.password_hash))) {
     throw new HttpError(401, 'Wrong email or password');
   }
@@ -39,11 +40,12 @@ router.post('/staff/login', staffLoginLimiter, async (req, res) => {
 // GET /api/auth/room/:token  -> shown on the guest login screen after scanning the QR
 router.get('/room/:token', async (req, res) => {
   const { rows: [room] } = await query(
-    `SELECT r.number, h.name AS hotel_name, ${HOTEL_ACTIVE} AS hotel_active FROM rooms r JOIN hotels h ON h.id = r.hotel_id
+    `SELECT r.number, r.hotel_id, h.name AS hotel_name, ${HOTEL_ACTIVE} AS hotel_active FROM rooms r JOIN hotels h ON h.id = r.hotel_id
       WHERE r.qr_token = $1`,
     [req.params.token],
   );
   if (!room) throw notFound('Room not found. Please scan the QR code in your room again.');
+  res.locals.hotelId = room.hotel_id;
   if (!room.hotel_active) throw new HttpError(403, GUEST_BLOCKED);
   res.json({ roomNumber: room.number, hotelName: room.hotel_name });
 });
@@ -57,7 +59,7 @@ router.post('/guest/login', guestLoginLimiter, async (req, res) => {
   }).parse(req.body);
 
   const { rows: [row] } = await query(
-    `SELECT s.*, r.number AS room_number, h.name AS hotel_name, ${HOTEL_ACTIVE} AS hotel_active
+    `SELECT s.*, h.id AS hotel, r.number AS room_number, h.name AS hotel_name, ${HOTEL_ACTIVE} AS hotel_active
        FROM rooms r
        JOIN hotels h ON h.id = r.hotel_id
        LEFT JOIN stays s ON s.room_id = r.id AND s.active
@@ -65,6 +67,7 @@ router.post('/guest/login', guestLoginLimiter, async (req, res) => {
     [room],
   );
   if (!row) throw notFound('Room not found. Please scan the QR code in your room again.');
+  res.locals.hotelId = row.hotel;
   if (!row.hotel_active) throw new HttpError(403, GUEST_BLOCKED);
   if (!row.id) throw new HttpError(401, 'This room has no active check-in. Please contact the front desk.');
 

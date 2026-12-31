@@ -3,7 +3,7 @@
 import { query } from '../db/pool.js';
 
 const MAX_BYTES = 24 * 1024 * 1024;
-const kept = new Map(); // id -> { mime, data }
+const kept = new Map(); // id -> { hotel_id, mime, data }
 let bytes = 0;
 
 export async function getPhoto(id) {
@@ -13,7 +13,7 @@ export async function getPhoto(id) {
     kept.set(id, img);
     return img;
   }
-  ({ rows: [img] } = await query('SELECT mime, data FROM images WHERE id = $1', [id]));
+  ({ rows: [img] } = await query('SELECT hotel_id, mime, data FROM images WHERE id = $1', [id]));
   if (!img || kept.has(id)) return img;
   kept.set(id, img);
   bytes += img.data.length;

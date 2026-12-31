@@ -32,20 +32,22 @@ publicFeedback.post('/ended', async (req, res) => {
   const { session } = z.object({ session: z.string().max(2000) }).parse(req.body);
   const stayId = await checkedOutStayId(session);
   const { rows: [f] } = stayId
-    ? await query(`SELECT token FROM feedback WHERE stay_id = $1 AND created_at > now() - interval '${FEEDBACK_DAYS} days'`, [stayId])
+    ? await query(`SELECT token, hotel_id FROM feedback WHERE stay_id = $1 AND created_at > now() - interval '${FEEDBACK_DAYS} days'`, [stayId])
     : { rows: [] };
+  res.locals.hotelId = f?.hotel_id;
   res.json({ feedback: f?.token ?? null });
 });
 
 publicFeedback.get('/:token', async (req, res) => {
   const token = z.string().regex(/^[\w-]{20,40}$/).safeParse(req.params.token);
   const { rows: [f] } = token.success ? await query(
-    `SELECT f.created_at < now() - interval '${FEEDBACK_DAYS} days' AS expired, s.guest_name, h.name AS hotel_name, h.review_url
+    `SELECT f.created_at < now() - interval '${FEEDBACK_DAYS} days' AS expired, f.hotel_id, s.guest_name, h.name AS hotel_name, h.review_url
        FROM feedback f JOIN stays s ON s.id = f.stay_id JOIN hotels h ON h.id = f.hotel_id
       WHERE f.token = $1`,
     [token.data],
   ) : { rows: [] };
   if (!f) throw new HttpError(404, 'This link is not valid.');
+  res.locals.hotelId = f.hotel_id;
   // Every guest gets the same link, happy or not: Google does not allow asking only the happy ones.
   res.json({ hotelName: f.hotel_name, guestName: f.guest_name.split(' ')[0], reviewUrl: f.expired ? null : f.review_url || null });
 });
