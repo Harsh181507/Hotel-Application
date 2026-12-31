@@ -81,6 +81,7 @@ private data class Credentials(val guestId: String, val code: String, val room: 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RoomsScreen(session: Session.Staff, onBack: () -> Unit, onOpenBill: (Int) -> Unit = {}) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val toast = rememberToast()
     var rooms by remember { mutableStateOf<List<Room>?>(null) }
@@ -89,6 +90,7 @@ fun RoomsScreen(session: Session.Staff, onBack: () -> Unit, onOpenBill: (Int) ->
     var qrRoom by remember { mutableStateOf<Room?>(null) }
     var newCodeRoom by remember { mutableStateOf<Room?>(null) }
     var checkout by remember { mutableStateOf<Pair<Room, RoomBill?>?>(null) }
+    var sendBill by remember { mutableStateOf<RoomBill?>(null) }
     var adding by remember { mutableStateOf(false) }
 
     suspend fun load() { rooms = runCatching { Api.get<List<Room>>("/api/staff/rooms") }.getOrDefault(rooms ?: emptyList()) }
@@ -155,7 +157,7 @@ fun RoomsScreen(session: Session.Staff, onBack: () -> Unit, onOpenBill: (Int) ->
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Field(name, { v -> if (login.isEmpty() || login == suggest(name)) login = suggest(v); name = v }, "Guest name", placeholder = "e.g. Om Sharma")
-                    Field(phone, { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' || c == '-' }.take(20) }, "Phone number (optional)", placeholder = "e.g. +91 98765 43210", keyboardType = KeyboardType.Phone, supporting = "Kept as a backup with the guest's name")
+                    Field(phone, { phone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' || c == '-' }.take(20) }, "Phone number (optional)", placeholder = "e.g. +91 98765 43210", keyboardType = KeyboardType.Phone, supporting = "The bill goes to this number on WhatsApp. It is not asked again.")
                     Field(login, { login = it.filter { c -> c.isLetterOrDigit() || c == '-' }.take(32) }, "Guest ID (guest types this + code)", supporting = "At least 3 letters, digits or dashes")
                     ErrorText(error)
                 }
@@ -224,7 +226,15 @@ fun RoomsScreen(session: Session.Staff, onBack: () -> Unit, onOpenBill: (Int) ->
                     checkout = null
                     scope.launch {
                         runCatching { Api.send("POST", "/api/staff/stays/${room.stay!!.id}/checkout") }
-                            .onSuccess { toast("Room ${room.number} checked out. The bill stays in Bills."); load() }
+                            .onSuccess {
+                                // Read again: now it is the final bill.
+                                val finalBill = runCatching { Api.get<RoomBill>("/api/staff/billing/stays/${room.stay!!.id}") }.getOrDefault(bill)
+                                // An admin gets the final bill as a PDF file at once.
+                                val saved = session.isAdmin && !finalBill?.pdf.isNullOrEmpty() && runCatching { downloadPdf(context, session.server, finalBill!!) }.isSuccess
+                                if (!finalBill?.items.isNullOrEmpty()) sendBill = finalBill // next step: the bill on the guest's WhatsApp
+                                toast("Room ${room.number} checked out. " + if (saved) "The bill PDF is being saved in Downloads." else "The bill stays in Bills.")
+                                load()
+                            }
                             .onFailure { toast(it.message ?: "Failed") }
                     }
                 }) { Text(if (unpaid > 0) "Check out anyway" else "Check out", color = HC.Maroon) }
@@ -238,6 +248,8 @@ fun RoomsScreen(session: Session.Staff, onBack: () -> Unit, onOpenBill: (Int) ->
             containerColor = HC.Surface,
         )
     }
+
+    sendBill?.let { SendBillDialog(it, onDismiss = { sendBill = null }) }
 
     qrRoom?.let { room -> QrDialog(room) { qrRoom = null } }
 

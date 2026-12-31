@@ -250,7 +250,7 @@ function BillDetail({ call, socket }) {
 
       <PrintableBill bill={bill} />
 
-      {modal === 'send' && <SendModal bill={bill} onClose={() => setModal(null)} />}
+      {modal === 'send' && <SendModal bill={bill} call={call} onClose={() => setModal(null)} />}
       {modal === 'charge' && <ChargeModal call={call} stayId={stayId} onClose={() => setModal(null)} onDone={done} />}
       {modal === 'advance' && <AdvanceModal call={call} stayId={stayId} onClose={() => setModal(null)} onDone={done} />}
       {modal?.pay && <PaymentModal call={call} bill={bill} chargeIds={modal.pay} onClose={() => setModal(null)} onDone={done} />}
@@ -259,21 +259,36 @@ function BillDetail({ call, socket }) {
 }
 
 /** The bill on the guest's WhatsApp: a message with the PDF's link, or the PDF file itself. */
-function SendModal({ bill, onClose }) {
-  const [phone, setPhone] = useState(bill.stay.guestPhone);
+export function SendModal({ bill, call, onClose }) {
+  const saved = bill.stay.guestPhone;
+  const [phone, setPhone] = useState(saved);
+  // The number taken at check-in is used as it is. It is only asked for when there is none.
+  const [asking, setAsking] = useState(!waNumber(saved));
   const [busy, setBusy] = useState(false);
   const number = waNumber(phone);
 
+  const send = (e) => {
+    e.preventDefault();
+    window.open(waLink(number, bill), '_blank', 'noopener');
+    // A number typed here is kept with the guest, so nobody types it twice.
+    if (phone.trim() !== saved) call(`/api/staff/stays/${bill.stay.id}`, { method: 'PATCH', body: { guestPhone: phone.trim() } }).catch(() => toast('The number was not saved.', 'error'));
+    onClose();
+  };
   const share = async () => {
     setBusy(true);
     try { await sharePdf(bill); } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
   };
   return (
     <Modal title="Send the bill on WhatsApp" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); window.open(waLink(number, bill), '_blank', 'noopener'); onClose(); }}>
-        <Field label="Guest's WhatsApp number" hint="WhatsApp opens with the bill ready. You press Send.">
+      <form className="stack" onSubmit={send}>
+        {!asking ? (
+          <div>
+            <p>To <strong>{bill.stay.guestName}</strong>, {saved} <button type="button" className="link-btn" onClick={() => setAsking(true)}>Change</button></p>
+            <p className="muted small">WhatsApp opens with the bill ready. You press Send.</p>
+          </div>
+        ) : <Field label="Guest's WhatsApp number" hint="Saved with the guest. WhatsApp opens with the bill ready, and you press Send.">
           <input className="input" type="tel" autoComplete="off" autoFocus maxLength={20} value={phone} placeholder="e.g. 98765 43210" onChange={(e) => setPhone(e.target.value.replace(/[^0-9+ -]/g, ''))} />
-        </Field>
+        </Field>}
         <button className="btn btn-whatsapp btn-block btn-lg" disabled={!number}><MessageCircle size={18} /> Open WhatsApp</button>
         {bill.pdf && (
           <div className="row">

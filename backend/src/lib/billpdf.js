@@ -52,7 +52,8 @@ const inWords = (p) => `Rupees ${words(Math.floor(p / 100)) || 'Zero'}${p % 100 
 const date = (t, timeZone, o = { day: 'numeric', month: 'short', year: 'numeric' }) => new Date(t).toLocaleString('en-IN', { timeZone, ...o }).replace(/\u202f/g, ' ');
 /** False when a name uses letters this font does not have, such as Hindi. The bill then goes out as text only. */
 export const canDraw = ({ hotel, stay, items }) => [hotel.name, hotel.address, stay.roomNumber, stay.guestName, ...items.map((i) => i.description)].every(known);
-export const billFileName = (bill) => `Bill-${bill.billNo}.pdf`;
+/** Room-101-Asha-Sample.pdf: plain letters only, so every phone and computer accepts it. */
+export const billFileName = ({ stay }) => `Room-${stay.roomNumber}-${stay.guestName}`.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/-$/, '') + '.pdf';
 
 export function billPdf(bill) {
   const { hotel, stay } = bill, tz = hotel.timezone, day = (x) => date(x, tz, { day: 'numeric', month: 'short' });

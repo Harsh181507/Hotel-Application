@@ -176,7 +176,8 @@ router.post('/rooms/:id/checkin', desk, async (req, res) => {
 // PATCH /api/staff/stays/:id  { guestName?, guestLogin?, guestPhone? }
 router.patch('/stays/:id', desk, async (req, res) => {
   const body = z.object({ guestName: guestName.optional(), guestLogin: guestLogin.optional(), guestPhone: guestPhone.optional() }).parse(req.body);
-  const stay = await getStay(req);
+  // Only the phone number can still be added after check-out (typed when the bill goes out on WhatsApp).
+  const stay = await getStay(req, { activeOnly: body.guestName !== undefined || body.guestLogin !== undefined || body.guestPhone === undefined });
   const name = body.guestName ?? stay.guest_name;
   const phone = body.guestPhone ?? stay.guest_phone;
   // A changed name or phone is backed up again (a new row in the Google Sheet).

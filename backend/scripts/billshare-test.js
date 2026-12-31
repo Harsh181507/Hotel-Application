@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { pool } from '../src/db/pool.js';
 import { billText } from '../src/lib/billlink.js';
+import { billFileName } from '../src/lib/billpdf.js';
 
 const API = process.env.API_URL || `http://localhost:${process.env.PORT || 4000}`;
 const ADMIN = { email: process.env.SEED_ADMIN_EMAIL || 'admin@anemos.local', password: process.env.SEED_ADMIN_PASSWORD || 'ChangeMe123!' };
@@ -37,7 +38,7 @@ try {
   let res = await fetch(API + b.pdf);
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'application/pdf');
-  assert.match(res.headers.get('content-disposition'), new RegExp(`Bill-${a.id}\\.pdf`));
+  assert.equal(res.headers.get('content-disposition'), `inline; filename="Room-${a.room.number}-Asha-Sample.pdf"`);
   assert.match(res.headers.get('cache-control'), /no-store/);
   const first = Buffer.from(await res.arrayBuffer());
   assert.equal(first.subarray(0, 5).toString(), '%PDF-');
@@ -48,6 +49,7 @@ try {
   assert.ok(!link.includes('Dinner'));
   const full = billText(b, 'http://localhost:4000');
   assert.ok(full.includes('Dinner: ₹1,000') && full.includes('GST 5%: ₹50') && !full.includes('.pdf'), full);
+  assert.equal(billFileName({ stay: { roomNumber: 'A/12', guestName: 'José "D’Souza"  Jr.' } }), 'Room-A-12-Jose-D-Souza-Jr.pdf');
   ok('the message has the total and the link; without a link every line is written out');
 
   // Each bill only has its own link, and no part of it can be changed.
@@ -65,11 +67,21 @@ try {
   const g = (await call('POST', '/api/auth/guest/login', null, { room: new URL(a.inn.link).searchParams.get('room'), guestId: a.inn.guestId, code: a.inn.code })).token;
   await call('POST', '/api/guest/payments', g, { whole: true, chargeIds: [] });
   b = await bill(a.id);
+  await pool.query(`UPDATE hotels SET review_url = 'https://g.page/r/sample/review'`);
+  assert.doesNotMatch((await bill(a.id)).whatsappText, /Google/);
   assert.match(b.whatsappText, /UPI payment being checked: ₹1,050/); assert.doesNotMatch(b.whatsappText, /Left to pay/);
   await call('POST', `/api/staff/billing/payments/${b.payments[0].id}/confirm`, token, {});
   await call('POST', `/api/staff/stays/${a.id}/checkout`, token);
   b = await bill(a.id);
   assert.match(b.whatsappText, new RegExp(`Bill no\\. ${a.id}, `)); assert.match(b.whatsappText, /Paid by UPI: ₹1,050/); assert.doesNotMatch(b.whatsappText, /Left to pay|being checked/);
+  assert.match(b.whatsappText, /rate us on Google:\nhttps:\/\/g\.page\/r\/sample\/review\n/);
+  await pool.query(`UPDATE hotels SET review_url = ''`);
+  assert.doesNotMatch((await bill(a.id)).whatsappText, /Google/);
+  // A number typed while sending is kept, also after check-out; nothing else can be changed then.
+  await call('PATCH', `/api/staff/stays/${a.id}`, token, { guestPhone: '98765 43211' });
+  assert.equal((await bill(a.id)).stay.guestPhone, '98765 43211');
+  res = await fetch(`${API}/api/staff/stays/${a.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ guestName: 'Other', guestPhone: '98765 43212' }) });
+  assert.equal(res.status, 404);
   const last = Buffer.from(await (await fetch(API + b.pdf)).arrayBuffer());
   assert.ok(!last.equals(first));
   ok('the same link shows the newest bill, also after check-out');

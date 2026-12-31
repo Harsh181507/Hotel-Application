@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { qrImage } from '../lib/qr.js';
 import { Plus, UserPlus, KeyRound, QrCode, LogOut, Copy, Download, BellOff, Receipt } from 'lucide-react';
 import { useSocketEvents } from '../lib/useSocket.js';
 import { HK_STATUS } from '../lib/requestTypes.js';
+import { downloadPdf } from '../lib/billshare.js';
 import { rupees } from '../lib/money.js';
 import { toast } from '../lib/toast.js';
 import Modal from '../components/Modal.jsx';
 import Field from '../components/Field.jsx';
+import { SendModal } from './Bills.jsx';
 
 export default function Rooms({ call, socket, isAdmin }) {
   const navigate = useNavigate();
@@ -17,6 +19,7 @@ export default function Rooms({ call, socket, isAdmin }) {
   const [qrRoom, setQrRoom] = useState(null);
   const [adding, setAdding] = useState(false);
   const [plan, setPlan] = useState(null);
+  const [sendBill, setSendBill] = useState(null); // after checkout: first the bill on WhatsApp, then the rating
   const [askRating, setAskRating] = useState(null);
 
   const load = useCallback(() => {
@@ -40,8 +43,9 @@ export default function Rooms({ call, socket, isAdmin }) {
   // Shows the final bill first: unpaid money should be collected (in Bills) before the guest leaves.
   const checkout = async (room) => {
     let warning = '';
+    let b;
     try {
-      const b = await call(`/api/staff/billing/stays/${room.stay.id}`);
+      b = await call(`/api/staff/billing/stays/${room.stay.id}`);
       const unpaid = b.balancePaise - b.pendingPaise;
       if (b.pendingPaise > 0) warning += `\n\n${rupees(b.pendingPaise)} UPI payment is waiting for you to check it (Bills).`;
       if (unpaid > 0) warning += `\n\nUNPAID: ${rupees(unpaid)} of ${rupees(b.totalPaise)}. Press Cancel and open "Bill" to take the payment, or OK to check out anyway.`;
@@ -50,8 +54,14 @@ export default function Rooms({ call, socket, isAdmin }) {
     if (!window.confirm(`Check out ${room.stay.guestName} from room ${room.number}?${warning}`)) return;
     try {
       const res = await call(`/api/staff/stays/${room.stay.id}/checkout`, { method: 'POST' });
-      toast(`Room ${room.number} checked out. The final bill stays in Bills, to print or send on WhatsApp.`, 'success');
-      if (res.reviewUrl) setAskRating({ link: res.reviewUrl, guestName: room.stay.guestName, stayId: room.stay.id });
+      // Read again: now it is the final bill.
+      b = await call(`/api/staff/billing/stays/${room.stay.id}`).catch(() => b);
+      // An admin gets the final bill as a PDF file at once.
+      const pdf = isAdmin && b?.pdf;
+      if (pdf) downloadPdf(b);
+      toast(`Room ${room.number} checked out. ${pdf ? 'The bill was downloaded as a PDF. It also' : 'The final bill'} stays in Bills.`, 'success');
+      if (b?.items.length) setSendBill(b);
+      if (res.reviewUrl) setAskRating({ link: res.reviewUrl, guestName: room.stay.guestName });
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -144,7 +154,8 @@ export default function Rooms({ call, socket, isAdmin }) {
         />
       )}
       {qrRoom && <QrModal room={qrRoom} onClose={() => setQrRoom(null)} />}
-      {askRating && <RatingModal info={askRating} onClose={() => setAskRating(null)} />}
+      {sendBill && <SendModal bill={sendBill} call={call} onClose={() => setSendBill(null)} />}
+      {askRating && !sendBill && <RatingModal info={askRating} onClose={() => setAskRating(null)} />}
       {adding && <AddRoomModal call={call} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </div>
   );
@@ -192,7 +203,7 @@ function CheckinModal({ room, call, onClose, onDone }) {
             }}
           />
         </Field>
-        <Field label="Phone number (optional)" hint="Kept as a backup with the guest's name.">
+        <Field label="Phone number (optional)" hint="The bill goes to this number on WhatsApp. It is not asked again.">
           <input
             className="input"
             type="tel"
@@ -323,7 +334,6 @@ function RatingModal({ info, onClose }) {
       <div className="qr-box">{image ? <img src={image} alt="Google review QR code" /> : <span className="spinner" />}</div>
       <div className="row">
         <button className="btn btn-secondary" onClick={copy}><Copy size={16} /> Copy link</button>
-        <Link className="btn btn-secondary" to={`/desk/bills/${info.stayId}`}>Send the bill</Link>
       </div>
       <p className="muted small">The guest’s own phone also shows a popup asking for a Google rating.</p>
       <button className="btn btn-primary btn-block" onClick={onClose}>Done</button>

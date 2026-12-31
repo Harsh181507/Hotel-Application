@@ -145,7 +145,7 @@ export default function Settings({ call }) {
         <h2>Google rating</h2>
         <Field
           label="Google review link"
-          hint="After check-out every guest gets a popup asking them to rate you on Google, and the front desk gets a QR code to show. To find the link: open your Google Business Profile, press “Ask for reviews” and copy it. Leave it empty for no popup."
+          hint="After check-out every guest gets a popup asking them to rate you on Google, and the front desk gets a QR code to show. The link is also in the WhatsApp message with the final bill. To find the link: open your Google Business Profile, press “Ask for reviews” and copy it. Leave it empty for no popup."
         >
           <input className="input" type="url" placeholder="https://g.page/r/..." value={s.review_url || ''} onChange={(e) => set('review_url', e.target.value)} />
         </Field>

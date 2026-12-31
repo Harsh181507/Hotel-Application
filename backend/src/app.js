@@ -9,7 +9,7 @@ import { config } from './config.js';
 import { query } from './db/pool.js';
 import { getBill } from './lib/billing.js';
 import { stayOfBillPath } from './lib/billlink.js';
-import { billFileName, billPdf } from './lib/billpdf.js';
+import { billPdf } from './lib/billpdf.js';
 import { getPhoto } from './lib/photos.js';
 import { wakeAfterChanges } from './lib/wake.js';
 import authRoutes from './routes/auth.js';
@@ -82,7 +82,7 @@ export function createApp() {
     res.set({ 'X-Robots-Tag': 'noindex', 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' });
     if (!bill?.pdf) return res.status(404).type('text/plain').send('This bill is no longer online. Please ask the hotel for a copy.');
     res.removeHeader('Content-Security-Policy'); // some browsers do not show a PDF with it
-    res.set({ 'Content-Disposition': `inline; filename="${billFileName(bill)}"`, 'Cross-Origin-Resource-Policy': 'cross-origin' });
+    res.set({ 'Content-Disposition': `inline; filename="${bill.pdfName}"`, 'Cross-Origin-Resource-Policy': 'cross-origin' });
     res.type('application/pdf').send(billPdf(bill));
   });
 

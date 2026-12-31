@@ -196,7 +196,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     SectionLabel("Google rating")
                     Field(
                         reviewUrl, { reviewUrl = it.trim().take(500) }, "Google review link", placeholder = "https://g.page/r/...", keyboardType = KeyboardType.Uri,
-                        supporting = "After check-out every guest gets a popup asking them to rate you on Google. To find the link: open your Google Business Profile, press “Ask for reviews” and copy it. Leave it empty for no popup.",
+                        supporting = "After check-out every guest gets a popup asking them to rate you on Google, and the link is in the WhatsApp message with the final bill. To find the link: open your Google Business Profile, press “Ask for reviews” and copy it. Leave it empty for no popup.",
                     )
                 }
             }

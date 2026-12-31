@@ -321,6 +321,7 @@ data class RoomBill(
     val stay: BillStay,
     val billNo: String = "",
     val pdf: String = "", // the PDF's private address on the server; "" when there is none
+    val pdfName: String = "Bill.pdf", // Room-101-Asha-Sample.pdf
     val whatsappText: String = "", // the message for the guest, written by the server
     val hotel: BillHotel = BillHotel(),
     val items: List<BillItem> = emptyList(),

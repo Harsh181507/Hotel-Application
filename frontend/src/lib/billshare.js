@@ -4,6 +4,14 @@ import { apiUrl } from './api.js';
 
 export const pdfUrl = (bill) => apiUrl() + bill.pdf;
 
+/** Saves the bill's PDF in this device's Downloads. The server draws it now, so it is the newest bill. */
+export function downloadPdf(bill) {
+  const a = document.createElement('a');
+  a.href = pdfUrl(bill);
+  a.download = bill.pdfName;
+  a.click();
+}
+
 /** A phone number the way WhatsApp links need it: digits with the country code. Ten-digit mobile numbers are Indian. '' when it can't be one. */
 export function waNumber(value) {
   const text = String(value ?? '').trim();
@@ -29,7 +37,7 @@ export async function sharePdf(bill) {
   if (ready.key !== key) {
     const res = await fetch(pdfUrl(bill));
     if (!res.ok) throw new Error('The PDF could not be made. Please try again.');
-    ready = { key, file: new File([await res.blob()], `Bill-${bill.billNo}.pdf`, { type: 'application/pdf' }) };
+    ready = { key, file: new File([await res.blob()], bill.pdfName, { type: 'application/pdf' }) };
   }
   try {
     await navigator.share({ files: [ready.file] });

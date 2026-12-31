@@ -46,6 +46,8 @@ export function billText(bill, base = config.guestAppUrl) {
     '',
     ...(pdf ? ['Your bill (PDF):', pdf, ''] : []),
     'Thank you for staying with us.',
+    // Asked once the guest has left, not with a bill in the middle of the stay.
+    ...(!stay.active && hotel.reviewUrl ? ['', 'Did you enjoy your stay? Please rate us on Google:', hotel.reviewUrl, ''] : []),
     hotel.phone && `Questions? Call us on ${hotel.phone}`,
   ].filter((l) => l || l === '').join('\n').replace(/\n{3,}/g, '\n\n');
 }

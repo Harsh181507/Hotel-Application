@@ -14,7 +14,7 @@ import { HttpError, notFound } from './errors.js';
 import { record } from './history.js';
 import { BILL_TOTALS } from './billing-sql.js';
 import { billPath, billText } from './billlink.js';
-import { canDraw } from './billpdf.js';
+import { billFileName, canDraw } from './billpdf.js';
 
 export const STAFF_CHARGE_KINDS = ['restaurant', 'extra', 'discount'];
 export const PAYMENT_METHODS = ['upi', 'cash', 'card', 'other'];
@@ -70,7 +70,7 @@ export async function voidChargeFor(db, where, value) {
 async function loadBill(db, hotelId, stayId) {
   const { rows: [stay] } = await db.query(
     `SELECT s.id, s.guest_name, s.guest_login, s.active, s.checked_in_at, s.checked_out_at, r.number AS room_number,
-            s.guest_phone, h.name AS hotel_name, h.address, h.phone, h.timezone, h.gstin, h.upi_id, h.payee_name
+            s.guest_phone, h.name AS hotel_name, h.address, h.phone, h.timezone, h.gstin, h.upi_id, h.payee_name, h.review_url
        FROM stays s JOIN rooms r ON r.id = s.room_id JOIN hotels h ON h.id = s.hotel_id
       WHERE s.id = $1 AND s.hotel_id = $2`,
     [stayId, hotelId],
@@ -124,6 +124,7 @@ async function loadBill(db, hotelId, stayId) {
     hotel: {
       name: stay.hotel_name, address: stay.address, phone: stay.phone, timezone: stay.timezone,
       gstin: stay.gstin, upiId: stay.upi_id, payeeName: stay.payee_name || stay.hotel_name,
+      reviewUrl: stay.review_url,
     },
     items: charges.map((c) => ({
       id: c.id,
@@ -161,6 +162,7 @@ async function loadBill(db, hotelId, stayId) {
   };
   // The PDF's private address; '' while the bill is empty or a name has letters the font lacks (Hindi).
   bill.pdf = charges.length && canDraw(bill) ? billPath(stay.id) : '';
+  bill.pdfName = billFileName(bill);
   bill.whatsappText = charges.length ? billText(bill) : '';
   return bill;
 }
